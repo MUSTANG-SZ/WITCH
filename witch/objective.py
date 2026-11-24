@@ -111,6 +111,11 @@ def chisq_objective(
     Objective function to minimize when fitting a dataset where a Gaussian distribution is reasonible.
     This is not an MPI aware function, use `joint_objective` for MPI aware calculation.
 
+    Data that carries `ldata` (a `jitkasi.tod.TOD` whose noise model has a square root `L`,
+    with `N = LᵀL`) uses the square-root form `|L d - L m|²`, which only applies `L` to the model.
+    Everything else uses the full noise model on the residual.
+    Both give the same values up to rounding.
+
     Parameters
     ----------
     metamodel : MetaModel
@@ -158,6 +163,29 @@ def chisq_objective(
             grad_dat = zero
         else:
             grad_dat = metamodel.model_grad_proj(dataset_ind, i)
+
+        ldata = getattr(data, "ldata", None)
+        if ldata is not None:
+            # Square-root form: `data.ldata` is `L d` with `N = LᵀL` (see `jitkasi.tod.TOD.ldata`),
+            # so chisq = |Lr|², grad = (LJ)ᵀLr and curve = (LJ)ᵀLJ.
+            # This only applies `L` to the model instead of the full noise model to the residual.
+            lresid = ldata - data.noise.apply_sqrt(pred_dat)
+            if do_loglike:
+                chisq += jnp.sum(lresid**2)
+            if only_chisq:
+                continue
+            idx = metamodel.to_fit_idx
+            nfit = len(idx)
+            lgrad = jnp.reshape(
+                jax.vmap(data.noise.apply_sqrt)(grad_dat[idx]), (nfit, -1)
+            )
+            if do_grad:
+                grad = grad.at[idx].add(jnp.dot(lgrad, lresid.ravel()))
+            if do_curve:
+                curve = curve.at[idx[:, None], idx[None, :]].add(
+                    jnp.dot(lgrad, lgrad.T)
+                )
+            continue
 
         resid = data.data - pred_dat
         # if dataset.mode == "tod":

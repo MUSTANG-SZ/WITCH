@@ -115,6 +115,11 @@ def main():
     parser.add_argument(
         "--profile", default=None, help="Write a jax.profiler trace to this directory"
     )
+    parser.add_argument(
+        "--full-filter",
+        action="store_true",
+        help="Apply the full noise filter, not the square-root form (drops `TOD.ldata`)",
+    )
     args = parser.parse_args()
     if args.debug:
         args.nrep = 2
@@ -128,6 +133,11 @@ def main():
     _, _, _, mm = load_cfg(cfg, cli)
 
     datas = [d for ds in mm.datasets for d in ds.datavec]
+    if args.full_filter:
+        # Without `L d` the objective applies the full noise filter
+        for d in datas:
+            if getattr(d, "ldata", None) is not None:
+                d.ldata = None
     meta = {
         "config": args.config,
         "platform": jax.devices()[0].platform,
@@ -136,6 +146,7 @@ def main():
         "ntod": len(datas),
         "nsamp": int(sum(np.prod(d.data.shape) for d in datas)),
         "nfit": len(mm.to_fit_idx),
+        "noise_sqrt": any(getattr(d, "ldata", None) is not None for d in datas),
     }
     print(meta)
 
