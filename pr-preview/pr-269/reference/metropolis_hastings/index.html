@@ -3582,10 +3582,7 @@ chains run in threads on a single dataset.</p>
 <span class="normal">612</span>
 <span class="normal">613</span>
 <span class="normal">614</span>
-<span class="normal">615</span>
-<span class="normal">616</span>
-<span class="normal">617</span>
-<span class="normal">618</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">run_mh</span><span class="p">(</span>
+<span class="normal">615</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">run_mh</span><span class="p">(</span>
     <span class="n">metamodel</span><span class="p">,</span>
     <span class="n">num_samples</span><span class="o">=</span><span class="mi">10000</span><span class="p">,</span>
     <span class="n">num_chains</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
@@ -3646,12 +3643,9 @@ chains run in threads on a single dataset.</p>
 <span class="sd">    acceptance_rates : np.ndarray</span>
 <span class="sd">        Acceptance rate of each chain.</span>
 <span class="sd">    """</span>
-    <span class="c1"># Sample with the square-root noise filter, `L d` is only valid for the current noise.</span>
-    <span class="c1"># The summary below uses `metamodel` itself.</span>
-    <span class="n">metamodel_sqrt</span> <span class="o">=</span> <span class="n">with_noise_sqrt</span><span class="p">(</span><span class="n">metamodel</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">joint</span><span class="p">:</span>
         <span class="n">results</span> <span class="o">=</span> <span class="n">run_chains_serial</span><span class="p">(</span>
-            <span class="n">metamodel_sqrt</span><span class="p">,</span>
+            <span class="n">metamodel</span><span class="p">,</span>
             <span class="n">num_samples</span><span class="p">,</span>
             <span class="n">num_chains</span><span class="p">,</span>
             <span class="n">bound</span><span class="p">,</span>
@@ -3663,7 +3657,7 @@ chains run in threads on a single dataset.</p>
         <span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="n">results</span> <span class="o">=</span> <span class="n">run_chains_parallel</span><span class="p">(</span>
-            <span class="n">metamodel_sqrt</span><span class="p">,</span>
+            <span class="n">metamodel</span><span class="p">,</span>
             <span class="n">num_samples</span><span class="p">,</span>
             <span class="n">num_chains</span><span class="p">,</span>
             <span class="n">bound</span><span class="p">,</span>

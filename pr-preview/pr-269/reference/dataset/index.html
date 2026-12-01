@@ -2715,7 +2715,14 @@ This field is not part of the initialization function.</p>
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>witch/dataset.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">512</span>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">505</span>
+<span class="normal">506</span>
+<span class="normal">507</span>
+<span class="normal">508</span>
+<span class="normal">509</span>
+<span class="normal">510</span>
+<span class="normal">511</span>
+<span class="normal">512</span>
 <span class="normal">513</span>
 <span class="normal">514</span>
 <span class="normal">515</span>
@@ -2842,14 +2849,7 @@ This field is not part of the initialization function.</p>
 <span class="normal">636</span>
 <span class="normal">637</span>
 <span class="normal">638</span>
-<span class="normal">639</span>
-<span class="normal">640</span>
-<span class="normal">641</span>
-<span class="normal">642</span>
-<span class="normal">643</span>
-<span class="normal">644</span>
-<span class="normal">645</span>
-<span class="normal">646</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@register_pytree_node_class</span>
+<span class="normal">639</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@register_pytree_node_class</span>
 <span class="nd">@dataclass</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">DataSet</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
@@ -3041,7 +3041,14 @@ If <code>self.objective</code> is not a valid objective function.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>witch/dataset.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">597</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">590</span>
+<span class="normal">591</span>
+<span class="normal">592</span>
+<span class="normal">593</span>
+<span class="normal">594</span>
+<span class="normal">595</span>
+<span class="normal">596</span>
+<span class="normal">597</span>
 <span class="normal">598</span>
 <span class="normal">599</span>
 <span class="normal">600</span>
@@ -3056,14 +3063,7 @@ If <code>self.objective</code> is not a valid objective function.</p>
 <span class="normal">609</span>
 <span class="normal">610</span>
 <span class="normal">611</span>
-<span class="normal">612</span>
-<span class="normal">613</span>
-<span class="normal">614</span>
-<span class="normal">615</span>
-<span class="normal">616</span>
-<span class="normal">617</span>
-<span class="normal">618</span>
-<span class="normal">619</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">check_completeness</span><span class="p">(</span><span class="bp">self</span><span class="p">:</span> <span class="n">Self</span><span class="p">):</span>
+<span class="normal">612</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">check_completeness</span><span class="p">(</span><span class="bp">self</span><span class="p">:</span> <span class="n">Self</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Check if all fields are actually populated and raise an error if not.</span>
 
@@ -3229,20 +3229,6 @@ This field is not part of the initialization function.</p>
               </div>
             </td>
           </tr>
-          <tr class="doc-section-item">
-            <td><code><span title="witch.dataset.DataSetData.ldata">ldata</span></code></td>
-            <td>
-                  <code>tuple[Array, ...] | None, default: None</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>The data with a square root of its noise model applied (<code>L d</code> with <code>N = LᵀL</code>,
-see <code>witch.noise.noise_sqrt</code>), one entry per element of <code>datavec</code>.
-When set, <code>chisq_objective</code> computes chi-squared as <code>|L d - L m|²</code>.
-Only set for the duration of a fit or sampler run, see <code>objective.with_noise_sqrt</code>.</p>
-              </div>
-            </td>
-          </tr>
       </tbody>
     </table>
 
@@ -3322,14 +3308,7 @@ Only set for the duration of a fit or sampler run, see <code>objective.with_nois
 <span class="normal">499</span>
 <span class="normal">500</span>
 <span class="normal">501</span>
-<span class="normal">502</span>
-<span class="normal">503</span>
-<span class="normal">504</span>
-<span class="normal">505</span>
-<span class="normal">506</span>
-<span class="normal">507</span>
-<span class="normal">508</span>
-<span class="normal">509</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@register_pytree_node_class</span>
+<span class="normal">502</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@register_pytree_node_class</span>
 <span class="nd">@dataclass</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">DataSetData</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
@@ -3357,11 +3336,6 @@ Only set for the duration of a fit or sampler run, see <code>objective.with_nois
 <span class="sd">        Positional arguments used when computing the noise model.</span>
 <span class="sd">    noise_kwargs : dict</span>
 <span class="sd">        Keyword arguments used when computing the noise model.</span>
-<span class="sd">    ldata : tuple[Array, ...] | None, default: None</span>
-<span class="sd">        The data with a square root of its noise model applied (`L d` with `N = LᵀL`,</span>
-<span class="sd">        see `witch.noise.noise_sqrt`), one entry per element of `datavec`.</span>
-<span class="sd">        When set, `chisq_objective` computes chi-squared as `|L d - L m|²`.</span>
-<span class="sd">        Only set for the duration of a fit or sampler run, see `objective.with_noise_sqrt`.</span>
 <span class="sd">    """</span>
 
     <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
@@ -3372,12 +3346,11 @@ Only set for the duration of a fit or sampler run, see <code>objective.with_nois
     <span class="n">noise_class</span><span class="p">:</span> <span class="n">NoiseModel</span>
     <span class="n">noise_args</span><span class="p">:</span> <span class="nb">tuple</span>
     <span class="n">noise_kwargs</span><span class="p">:</span> <span class="nb">dict</span>
-    <span class="n">ldata</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Array</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 
     <span class="c1"># Functions for making this a pytree</span>
     <span class="c1"># Don't call this on your own</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">tree_flatten</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">tuple</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">]:</span>
-        <span class="n">children</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">datavec</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">metadata</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">ldata</span><span class="p">)</span>
+        <span class="n">children</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">datavec</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">metadata</span><span class="p">)</span>
         <span class="n">aux_data</span> <span class="o">=</span> <span class="p">(</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">mode</span><span class="p">,</span>
@@ -3391,7 +3364,7 @@ Only set for the duration of a fit or sampler run, see <code>objective.with_nois
 
     <span class="nd">@classmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">tree_unflatten</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">aux_data</span><span class="p">,</span> <span class="n">children</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
-        <span class="n">datavec</span><span class="p">,</span> <span class="n">metadata</span><span class="p">,</span> <span class="n">ldata</span> <span class="o">=</span> <span class="n">children</span>
+        <span class="n">datavec</span><span class="p">,</span> <span class="n">metadata</span> <span class="o">=</span> <span class="n">children</span>
         <span class="n">name</span><span class="p">,</span> <span class="n">mode</span><span class="p">,</span> <span class="n">objective</span><span class="p">,</span> <span class="n">noise_class</span><span class="p">,</span> <span class="n">noise_args</span><span class="p">,</span> <span class="n">noise_kwargs</span> <span class="o">=</span> <span class="n">aux_data</span>
         <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span>
             <span class="n">name</span><span class="p">,</span>
@@ -3402,7 +3375,6 @@ Only set for the duration of a fit or sampler run, see <code>objective.with_nois
             <span class="n">noise_class</span><span class="p">,</span>
             <span class="n">noise_args</span><span class="p">,</span>
             <span class="n">noise_kwargs</span><span class="p">,</span>
-            <span class="n">ldata</span><span class="p">,</span>
         <span class="p">)</span>
 </code></pre></div></td></tr></table></div>
               </details>

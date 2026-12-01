@@ -1819,7 +1819,17 @@ returned.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>witch/fitting.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">445</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">435</span>
+<span class="normal">436</span>
+<span class="normal">437</span>
+<span class="normal">438</span>
+<span class="normal">439</span>
+<span class="normal">440</span>
+<span class="normal">441</span>
+<span class="normal">442</span>
+<span class="normal">443</span>
+<span class="normal">444</span>
+<span class="normal">445</span>
 <span class="normal">446</span>
 <span class="normal">447</span>
 <span class="normal">448</span>
@@ -1936,17 +1946,7 @@ returned.</p>
 <span class="normal">559</span>
 <span class="normal">560</span>
 <span class="normal">561</span>
-<span class="normal">562</span>
-<span class="normal">563</span>
-<span class="normal">564</span>
-<span class="normal">565</span>
-<span class="normal">566</span>
-<span class="normal">567</span>
-<span class="normal">568</span>
-<span class="normal">569</span>
-<span class="normal">570</span>
-<span class="normal">571</span>
-<span class="normal">572</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">hmc</span><span class="p">(</span>
+<span class="normal">562</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">hmc</span><span class="p">(</span>
     <span class="n">params</span><span class="p">:</span> <span class="n">jax</span><span class="o">.</span><span class="n">Array</span><span class="p">,</span>
     <span class="n">log_prob_and_grad</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">jax</span><span class="o">.</span><span class="n">Array</span><span class="p">],</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">jax</span><span class="o">.</span><span class="n">Array</span><span class="p">,</span> <span class="n">jax</span><span class="o">.</span><span class="n">Array</span><span class="p">]],</span>
     <span class="n">num_steps</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
@@ -2515,7 +2515,12 @@ This function is MPI aware.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>witch/fitting.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">307</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">302</span>
+<span class="normal">303</span>
+<span class="normal">304</span>
+<span class="normal">305</span>
+<span class="normal">306</span>
+<span class="normal">307</span>
 <span class="normal">308</span>
 <span class="normal">309</span>
 <span class="normal">310</span>
@@ -2633,17 +2638,7 @@ This function is MPI aware.</p>
 <span class="normal">422</span>
 <span class="normal">423</span>
 <span class="normal">424</span>
-<span class="normal">425</span>
-<span class="normal">426</span>
-<span class="normal">427</span>
-<span class="normal">428</span>
-<span class="normal">429</span>
-<span class="normal">430</span>
-<span class="normal">431</span>
-<span class="normal">432</span>
-<span class="normal">433</span>
-<span class="normal">434</span>
-<span class="normal">435</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">run_lmfit</span><span class="p">(</span>
+<span class="normal">425</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">run_lmfit</span><span class="p">(</span>
     <span class="n">metamodel</span><span class="p">:</span> <span class="n">MetaModel</span><span class="p">,</span>
     <span class="n">maxiter</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span><span class="p">,</span>
     <span class="n">chitol</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-5</span><span class="p">,</span>
@@ -2690,13 +2685,8 @@ This function is MPI aware.</p>
         <span class="n">use_tod_chunks</span> <span class="o">=</span> <span class="p">(</span>
             <span class="n">metamodel</span><span class="o">.</span><span class="n">global_comm</span><span class="o">.</span><span class="n">allreduce</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">local_multiple_tods</span><span class="p">),</span> <span class="n">op</span><span class="o">=</span><span class="n">MPI</span><span class="o">.</span><span class="n">MAX</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span>
         <span class="p">)</span>
-    <span class="c1"># Use the square-root noise filter for this fit, `L d` is only valid for the current noise</span>
-    <span class="n">metamodel</span> <span class="o">=</span> <span class="n">with_noise_sqrt</span><span class="p">(</span><span class="n">metamodel</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">use_tod_chunks</span><span class="p">:</span>
-        <span class="n">fitted</span><span class="p">,</span> <span class="n">iteration</span><span class="p">,</span> <span class="n">delta_chisq</span><span class="p">,</span> <span class="n">lmd</span> <span class="o">=</span> <span class="n">_run_lmfit_tod_chunks</span><span class="p">(</span>
-            <span class="n">metamodel</span><span class="p">,</span> <span class="n">maxiter</span><span class="p">,</span> <span class="n">chitol</span>
-        <span class="p">)</span>
-        <span class="k">return</span> <span class="n">without_noise_sqrt</span><span class="p">(</span><span class="n">fitted</span><span class="p">),</span> <span class="n">iteration</span><span class="p">,</span> <span class="n">delta_chisq</span><span class="p">,</span> <span class="n">lmd</span>
+        <span class="k">return</span> <span class="n">_run_lmfit_tod_chunks</span><span class="p">(</span><span class="n">metamodel</span><span class="p">,</span> <span class="n">maxiter</span><span class="p">,</span> <span class="n">chitol</span><span class="p">)</span>
 
     <span class="nd">@jax</span><span class="o">.</span><span class="n">jit</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_cond_func</span><span class="p">(</span><span class="n">val</span><span class="p">):</span>
@@ -2771,7 +2761,7 @@ This function is MPI aware.</p>
         <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">inf</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">float32</span><span class="p">),</span> <span class="n">zero</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span> <span class="n">metamodel</span><span class="p">,</span> <span class="n">curve</span><span class="p">,</span> <span class="n">grad</span><span class="p">),</span>
     <span class="p">)</span>
 
-    <span class="k">return</span> <span class="n">without_noise_sqrt</span><span class="p">(</span><span class="n">metamodel</span><span class="p">),</span> <span class="n">i</span><span class="p">,</span> <span class="n">delta_chisq</span><span class="p">,</span> <span class="n">lmd</span>
+    <span class="k">return</span> <span class="n">metamodel</span><span class="p">,</span> <span class="n">i</span><span class="p">,</span> <span class="n">delta_chisq</span><span class="p">,</span> <span class="n">lmd</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -2981,7 +2971,17 @@ This also has the chi-squared of the estimated parameters.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>witch/fitting.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">575</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">565</span>
+<span class="normal">566</span>
+<span class="normal">567</span>
+<span class="normal">568</span>
+<span class="normal">569</span>
+<span class="normal">570</span>
+<span class="normal">571</span>
+<span class="normal">572</span>
+<span class="normal">573</span>
+<span class="normal">574</span>
+<span class="normal">575</span>
 <span class="normal">576</span>
 <span class="normal">577</span>
 <span class="normal">578</span>
@@ -3232,20 +3232,7 @@ This also has the chi-squared of the estimated parameters.</p>
 <span class="normal">823</span>
 <span class="normal">824</span>
 <span class="normal">825</span>
-<span class="normal">826</span>
-<span class="normal">827</span>
-<span class="normal">828</span>
-<span class="normal">829</span>
-<span class="normal">830</span>
-<span class="normal">831</span>
-<span class="normal">832</span>
-<span class="normal">833</span>
-<span class="normal">834</span>
-<span class="normal">835</span>
-<span class="normal">836</span>
-<span class="normal">837</span>
-<span class="normal">838</span>
-<span class="normal">839</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">run_mcmc</span><span class="p">(</span>
+<span class="normal">826</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">run_mcmc</span><span class="p">(</span>
     <span class="n">metamodel</span><span class="p">:</span> <span class="n">MetaModel</span><span class="p">,</span>
     <span class="n">num_steps</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">5000</span><span class="p">,</span>
     <span class="n">num_leaps</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span><span class="p">,</span>
@@ -3332,11 +3319,8 @@ This also has the chi-squared of the estimated parameters.</p>
     <span class="n">scale</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">scale</span> <span class="o">==</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">scale</span><span class="p">)</span>
     <span class="n">init_pars</span> <span class="o">=</span> <span class="n">init_pars</span><span class="o">.</span><span class="n">at</span><span class="p">[:]</span><span class="o">.</span><span class="n">multiply</span><span class="p">(</span><span class="mf">1.0</span> <span class="o">/</span> <span class="n">scale</span><span class="p">)</span>
 
-    <span class="c1"># Use the square-root noise filter while sampling, `L d` is only valid for the current noise</span>
     <span class="nd">@jax</span><span class="o">.</span><span class="n">jit</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_log_prob_and_grad</span><span class="p">(</span>
-        <span class="n">pars</span><span class="p">,</span> <span class="n">metamodel</span><span class="o">=</span><span class="n">with_noise_sqrt</span><span class="p">(</span><span class="n">metamodel</span><span class="p">),</span> <span class="n">init_pars</span><span class="o">=</span><span class="n">init_pars</span>
-    <span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_log_prob_and_grad</span><span class="p">(</span><span class="n">pars</span><span class="p">,</span> <span class="n">metamodel</span><span class="o">=</span><span class="n">metamodel</span><span class="p">,</span> <span class="n">init_pars</span><span class="o">=</span><span class="n">init_pars</span><span class="p">):</span>
         <span class="n">full_pars</span> <span class="o">=</span> <span class="n">init_pars</span><span class="o">.</span><span class="n">at</span><span class="p">[</span><span class="n">to_fit</span><span class="p">]</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">pars</span><span class="p">)</span>
         <span class="n">full_pars</span> <span class="o">=</span> <span class="n">full_pars</span><span class="o">.</span><span class="n">at</span><span class="p">[:]</span><span class="o">.</span><span class="n">multiply</span><span class="p">(</span><span class="n">scale</span><span class="p">)</span>
         <span class="n">_</span><span class="p">,</span> <span class="n">in_bounds</span> <span class="o">=</span> <span class="n">_prior_pars_fit</span><span class="p">(</span>

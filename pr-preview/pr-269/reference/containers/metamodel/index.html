@@ -2798,11 +2798,7 @@ to apply to <code>MetaModel.models[i]</code>.</p>
 <span class="normal">656</span>
 <span class="normal">657</span>
 <span class="normal">658</span>
-<span class="normal">659</span>
-<span class="normal">660</span>
-<span class="normal">661</span>
-<span class="normal">662</span>
-<span class="normal">663</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@register_pytree_node_class</span>
+<span class="normal">659</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@register_pytree_node_class</span>
 <span class="nd">@dataclass</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">MetaModel</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
@@ -3277,19 +3273,15 @@ to apply to <code>MetaModel.models[i]</code>.</p>
 <span class="sd">            Dictionary of metadata to understand the state when we are saving.</span>
 <span class="sd">        """</span>
         <span class="n">datavecs</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="n">ldatas</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="n">gcomm</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">global_comm</span>
         <span class="k">for</span> <span class="n">dataset</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">datasets</span><span class="p">:</span>
             <span class="n">datavecs</span> <span class="o">+=</span> <span class="p">[</span><span class="n">dataset</span><span class="o">.</span><span class="n">datavec</span><span class="p">]</span>
-            <span class="n">ldatas</span> <span class="o">+=</span> <span class="p">[</span><span class="n">dataset</span><span class="o">.</span><span class="n">ldata</span><span class="p">]</span>
             <span class="n">dataset</span><span class="o">.</span><span class="n">datavec</span> <span class="o">=</span> <span class="kc">None</span>
-            <span class="n">dataset</span><span class="o">.</span><span class="n">ldata</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">global_comm</span> <span class="o">=</span> <span class="n">wu</span><span class="o">.</span><span class="n">NullComm</span><span class="p">()</span>
         <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="s2">"wb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
             <span class="n">dill</span><span class="o">.</span><span class="n">dump</span><span class="p">((</span><span class="bp">self</span><span class="p">,</span> <span class="n">state</span><span class="p">),</span> <span class="n">f</span><span class="p">)</span>
-        <span class="k">for</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">datavec</span><span class="p">,</span> <span class="n">ldata</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">datasets</span><span class="p">,</span> <span class="n">datavecs</span><span class="p">,</span> <span class="n">ldatas</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">datavec</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">datasets</span><span class="p">,</span> <span class="n">datavecs</span><span class="p">):</span>
             <span class="n">dataset</span><span class="o">.</span><span class="n">datavec</span> <span class="o">=</span> <span class="n">datavec</span>
-            <span class="n">dataset</span><span class="o">.</span><span class="n">ldata</span> <span class="o">=</span> <span class="n">ldata</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">global_comm</span> <span class="o">=</span> <span class="n">gcomm</span>
 
     <span class="nd">@classmethod</span>
@@ -4196,7 +4188,11 @@ False if not.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>witch/containers/metamodel.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">564</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">560</span>
+<span class="normal">561</span>
+<span class="normal">562</span>
+<span class="normal">563</span>
+<span class="normal">564</span>
 <span class="normal">565</span>
 <span class="normal">566</span>
 <span class="normal">567</span>
@@ -4253,11 +4249,7 @@ False if not.</p>
 <span class="normal">618</span>
 <span class="normal">619</span>
 <span class="normal">620</span>
-<span class="normal">621</span>
-<span class="normal">622</span>
-<span class="normal">623</span>
-<span class="normal">624</span>
-<span class="normal">625</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@classmethod</span>
+<span class="normal">621</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@classmethod</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">from_config</span><span class="p">(</span>
     <span class="bp">cls</span><span class="p">,</span>
     <span class="n">global_comm</span><span class="p">:</span> <span class="n">MPI</span><span class="o">.</span><span class="n">Comm</span> <span class="o">|</span> <span class="n">MPI</span><span class="o">.</span><span class="n">Intracomm</span> <span class="o">|</span> <span class="n">wu</span><span class="o">.</span><span class="n">NullComm</span><span class="p">,</span>
@@ -4530,7 +4522,11 @@ Does not check to see if the path is valid.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>witch/containers/metamodel.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">521</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">517</span>
+<span class="normal">518</span>
+<span class="normal">519</span>
+<span class="normal">520</span>
+<span class="normal">521</span>
 <span class="normal">522</span>
 <span class="normal">523</span>
 <span class="normal">524</span>
@@ -4545,11 +4541,7 @@ Does not check to see if the path is valid.</p>
 <span class="normal">533</span>
 <span class="normal">534</span>
 <span class="normal">535</span>
-<span class="normal">536</span>
-<span class="normal">537</span>
-<span class="normal">538</span>
-<span class="normal">539</span>
-<span class="normal">540</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@classmethod</span>
+<span class="normal">536</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@classmethod</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">load</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Self</span><span class="p">,</span> <span class="nb">dict</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Load the model from a file with dill.</span>
@@ -5139,7 +5131,11 @@ This does apply metadata (ie. beam convolution+prefactor).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>witch/containers/metamodel.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">542</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">538</span>
+<span class="normal">539</span>
+<span class="normal">540</span>
+<span class="normal">541</span>
+<span class="normal">542</span>
 <span class="normal">543</span>
 <span class="normal">544</span>
 <span class="normal">545</span>
@@ -5155,11 +5151,7 @@ This does apply metadata (ie. beam convolution+prefactor).</p>
 <span class="normal">555</span>
 <span class="normal">556</span>
 <span class="normal">557</span>
-<span class="normal">558</span>
-<span class="normal">559</span>
-<span class="normal">560</span>
-<span class="normal">561</span>
-<span class="normal">562</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">remove_structs</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cfg</span><span class="p">):</span>
+<span class="normal">558</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">remove_structs</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cfg</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Create a new metamodel with marked structures removed.</span>
 
@@ -5272,11 +5264,7 @@ Does not check to see if the path is valid.</p>
 <span class="normal">512</span>
 <span class="normal">513</span>
 <span class="normal">514</span>
-<span class="normal">515</span>
-<span class="normal">516</span>
-<span class="normal">517</span>
-<span class="normal">518</span>
-<span class="normal">519</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">save</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">state</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{}):</span>
+<span class="normal">515</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">save</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">state</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{}):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Serialize the model to a file with dill.</span>
 
@@ -5289,19 +5277,15 @@ Does not check to see if the path is valid.</p>
 <span class="sd">        Dictionary of metadata to understand the state when we are saving.</span>
 <span class="sd">    """</span>
     <span class="n">datavecs</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="n">ldatas</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="n">gcomm</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">global_comm</span>
     <span class="k">for</span> <span class="n">dataset</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">datasets</span><span class="p">:</span>
         <span class="n">datavecs</span> <span class="o">+=</span> <span class="p">[</span><span class="n">dataset</span><span class="o">.</span><span class="n">datavec</span><span class="p">]</span>
-        <span class="n">ldatas</span> <span class="o">+=</span> <span class="p">[</span><span class="n">dataset</span><span class="o">.</span><span class="n">ldata</span><span class="p">]</span>
         <span class="n">dataset</span><span class="o">.</span><span class="n">datavec</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="n">dataset</span><span class="o">.</span><span class="n">ldata</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">global_comm</span> <span class="o">=</span> <span class="n">wu</span><span class="o">.</span><span class="n">NullComm</span><span class="p">()</span>
     <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="s2">"wb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
         <span class="n">dill</span><span class="o">.</span><span class="n">dump</span><span class="p">((</span><span class="bp">self</span><span class="p">,</span> <span class="n">state</span><span class="p">),</span> <span class="n">f</span><span class="p">)</span>
-    <span class="k">for</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">datavec</span><span class="p">,</span> <span class="n">ldata</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">datasets</span><span class="p">,</span> <span class="n">datavecs</span><span class="p">,</span> <span class="n">ldatas</span><span class="p">):</span>
+    <span class="k">for</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">datavec</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">datasets</span><span class="p">,</span> <span class="n">datavecs</span><span class="p">):</span>
         <span class="n">dataset</span><span class="o">.</span><span class="n">datavec</span> <span class="o">=</span> <span class="n">datavec</span>
-        <span class="n">dataset</span><span class="o">.</span><span class="n">ldata</span> <span class="o">=</span> <span class="n">ldata</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">global_comm</span> <span class="o">=</span> <span class="n">gcomm</span>
 </code></pre></div></td></tr></table></div>
             </details>
