@@ -1,3 +1,9 @@
+## 11.11.1 (2026-12-01)
+
+### Fix
+
+- truncate TODs to a good FFT length after downsampling
+
 ## 11.11.0 (2026-11-17)
 
 ### Feat
