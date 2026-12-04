@@ -1,3 +1,14 @@
+## 11.12.0 (2026-12-04)
+
+### Feat
+
+- remove NoiseWrapper and copy_noise
+
+### Perf
+
+- square-root noise filter for the chi-squared (phase 1)
+- GPU benchmark baseline tooling (phase 0)
+
 ## 11.11.1 (2026-12-01)
 
 ### Fix
