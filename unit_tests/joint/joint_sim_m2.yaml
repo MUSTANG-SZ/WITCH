@@ -62,7 +62,6 @@ datasets:
       amp1: 0.96811
       fwhm2: "33.123396"
       amp2: 0.03188
-    copy_noise: False
     dograd: False
     npass: 1
     freq: "float(90e9)"
