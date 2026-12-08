@@ -1,3 +1,19 @@
+## 11.14.0 (2026-12-08)
+
+### Feat
+
+- joint fit dataset consistency, posterior predictive chi2 and Q_DMAP, with a notebook
+- more configs for MOO1142
+- add model dependant fit flag so that you can fit one dataset but joint mapmake
+- add joint fitting backened by minkasi needlet to WITCH
+
+### Fix
+
+- make witch.external.joint a regular package so the docs can find it
+- truth maps 2x too deep, integrate along the fit grid's line of sight
+- joint needlet maps at the pixel ACT allows, M2 TODs as minkasi prepares them
+- minkasi HasPrior import, add minkasi_comm context manager
+
 ## 11.13.0 (2026-12-08)
 
 ### Feat
