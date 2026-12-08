@@ -69,7 +69,6 @@ datasets:
       amp1: 0.96811 # Amplitude of the first gaussian
       fwhm2: "33.123396" # FWHM in arcseconds of the second gaussian
       amp2: 0.03188 # Amplitude of the second gaussian
-    copy_noise: False # If true then fitting noise just wraps minkasi noise, may make this automatic later
     dograd: False # If True then use gradient priors when mapmaking
     npass: 1 # How many passes of mapmaking to run
     freq: "float(90e9)"

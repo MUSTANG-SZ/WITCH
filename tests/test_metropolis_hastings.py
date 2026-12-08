@@ -1,6 +1,8 @@
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
+from mpi4py import MPI
 
 from witch import metropolis_hastings as mh
 
@@ -191,3 +193,63 @@ def test_chain_samples_target_distribution(monkeypatch):
 
     assert abs(np.mean(samples[500:])) < 0.2
     assert abs(np.std(samples[500:]) - 1.0) < 0.2
+
+
+@pytest.mark.parametrize("joint", [False, True])
+def test_scanned_chain_matches_step_loop(tod_metamodel, joint):
+    # A real MetaModel runs in compiled blocks of steps, wrapping the likelihood in a
+    # lambda forces the step by step loop. Both must give the same chain.
+    metamodel = tod_metamodel(ntod=2, comm=MPI.COMM_WORLD)
+    pars = metamodel.parameters
+    metamodel = metamodel.update(
+        pars, 0.01 * jnp.abs(pars) * metamodel.to_fit, metamodel.cov, metamodel.chisq
+    )
+    like = mh.calc_like_joint if joint else mh.calc_like_dataset
+    nsteps = mh.MH_BLOCK + 6  # a full block and a partial one
+    kwargs = dict(seed=4, progress=False, proposal="diag")
+    scanned, scanned_acc = mh.metropolis_hastings(
+        metamodel, nsteps, calc_like_func=like, **kwargs
+    )
+    looped, looped_acc = mh.metropolis_hastings(
+        metamodel, nsteps, calc_like_func=lambda **kw: like(**kw), **kwargs
+    )
+    assert scanned.shape == (nsteps, len(pars))
+    assert 0 < scanned_acc < 1
+    assert scanned_acc == looped_acc
+    np.testing.assert_allclose(scanned, looped, rtol=1e-12)
+
+
+def test_scanned_chain_compiles_once(tod_metamodel):
+    metamodel = tod_metamodel(ntod=1)
+    pars = metamodel.parameters
+    metamodel = metamodel.update(
+        pars, 0.01 * jnp.abs(pars) * metamodel.to_fit, metamodel.cov, metamodel.chisq
+    )
+    mh._mh_block.clear_cache()
+    mh.metropolis_hastings(
+        metamodel, 3 * mh.MH_BLOCK, calc_like_func=mh.calc_like_dataset, progress=False
+    )
+    assert mh._mh_block._cache_size() == 1
+
+
+@pytest.mark.parametrize("proposal", ["diag", "cov"])
+def test_vectorized_chains_match_serial(tod_metamodel, proposal):
+    metamodel = tod_metamodel(ntod=2, comm=MPI.COMM_WORLD)
+    pars = metamodel.parameters
+    errs = 0.01 * jnp.abs(pars) * metamodel.to_fit
+    metamodel = metamodel.update(pars, errs, jnp.diag(errs**2), metamodel.chisq)
+    args = (metamodel, mh.MH_BLOCK + 6, 3)
+    kwargs = dict(seed=7, progress=False, proposal=proposal)
+    serial = mh.run_chains_serial(*args, **kwargs)
+    vectorized = mh.run_chains_vectorized(*args, **kwargs)
+    for (s_samples, s_acc), (v_samples, v_acc) in zip(serial, vectorized):
+        assert v_samples.shape == s_samples.shape
+        assert v_acc == s_acc
+        np.testing.assert_allclose(v_samples, s_samples, rtol=1e-12)
+    # The chains are independent, not copies of one chain
+    assert not np.allclose(vectorized[0][0], vectorized[1][0])
+
+
+def test_run_mh_rejects_unknown_chain_mode():
+    with pytest.raises(ValueError):
+        mh.run_mh(_MetaModel([0.0]), 10, 2, chain_mode="threads")

@@ -1,3 +1,30 @@
+## 11.13.0 (2026-12-08)
+
+### Feat
+
+- run MH chains in lockstep with a vmapped likelihood (phase 4)
+
+### Perf
+
+- run MH steps in compiled blocks (phase 2)
+
+## 11.12.0 (2026-12-04)
+
+### Feat
+
+- remove NoiseWrapper and copy_noise
+
+### Perf
+
+- square-root noise filter for the chi-squared (phase 1)
+- GPU benchmark baseline tooling (phase 0)
+
+## 11.11.1 (2026-12-01)
+
+### Fix
+
+- truncate TODs to a good FFT length after downsampling
+
 ## 11.11.0 (2026-11-17)
 
 ### Feat

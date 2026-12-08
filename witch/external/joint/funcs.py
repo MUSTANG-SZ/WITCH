@@ -132,7 +132,7 @@ def m2_todvec(
     for ds in datasets:
         if ds.mode != "tod":
             continue
-        for i, tod in enumerate(to_minkasi(ds.datavec, copy_noise=False).tods):
+        for i, tod in enumerate(to_minkasi(ds.datavec).tods):
             tod.info["dat_calib"] = _tod_input(
                 ds, i, tod.info["dat_calib"], metamodel, kind, detrend
             )

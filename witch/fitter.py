@@ -629,6 +629,7 @@ def _run_mcmc(cfg, metamodel, nonpara=False):
             dataset_ind=int(mcfg.get("dataset_index", 0)),
             progress=comm.Get_rank() == 0,
             proposal=str(mcfg.get("proposal", "cov")),
+            chain_mode=str(mcfg.get("chain_mode", "serial")),
         )
         print_once(f"MH acceptance rates: {acc}")
         extras = dict(

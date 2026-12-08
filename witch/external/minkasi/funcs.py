@@ -21,13 +21,7 @@ from witch.fitter import print_once
 
 from ...objective import chisq_objective
 from . import mapmaking as mm
-from .utils import (
-    from_minkasi,
-    from_minkasi_noise,
-    from_minkasi_tod,
-    to_minkasi,
-    update_minkasi,
-)
+from .utils import from_minkasi, from_minkasi_tod, to_minkasi, update_minkasi
 
 
 def get_files(dset_name: str, cfg: dict) -> list:
@@ -66,9 +60,10 @@ def load_tods(dset_name: str, cfg: dict, fnames: list, comm: MPI.Intracomm) -> T
     tods = []
     for fname in fnames:
         dat = minkasi.tods.io.read_tod_from_fits(fname)
-        minkasi.tods.processing.truncate_tod(dat)
+        # Truncate after downsampling so the fitted TOD has a good FFT length: the noise
+        # model's DCT is an FFT of length 2(n - 1). Truncating before instead gives
+        # 23626 -> 2362 samples, and 2 * 2361 = 2 * 3 * 787 needs a slow Bluestein FFT.
         minkasi.tods.processing.downsample_tod(dat)
-        # Downsampling breaks the FFT friendly length, cut again as minkasi.tods.io.read_tods does
         minkasi.tods.processing.truncate_tod(dat)
         tod = minkasi.tods.Tod(dat)
 
@@ -103,7 +98,6 @@ def get_info(dset_name: str, cfg: dict, todvec: TODVec) -> dict:
         "minkasi_noise_class": noise_class,
         "minkasi_noise_args": noise_args,
         "minkasi_noise_kwargs": noise_kwargs,
-        "copy_noise": cfg["datasets"][dset_name]["copy_noise"],
         "xfer": cfg["datasets"][dset_name].get("xfer", ""),
         "prefactor": prefactor,
         "point_sources": cfg["datasets"][dset_name].get("point_sources", []),
@@ -137,7 +131,6 @@ def preproc(dset: DataSet, cfg: dict, metamodel: MetaModel):
     noise_args = dset.info["minkasi_noise_args"]
     noise_kwargs = dset.info["minkasi_noise_kwargs"]
     outdir = dset.info["outdir"]
-    copy_noise = dset.info["copy_noise"]
     thresh = cfg["datasets"][dset.name].get("mask", None)
     if thresh and type(thresh) is not int:
         thresh = 20  # TODO: dynamically set threshold
@@ -145,9 +138,7 @@ def preproc(dset: DataSet, cfg: dict, metamodel: MetaModel):
         return
 
     print_once("Making noise map")
-    noise_vec = to_minkasi(
-        dset.datavec, copy_noise, False
-    )  # We always take a mem hit here...
+    noise_vec = to_minkasi(dset.datavec, False)  # We always take a mem hit here...
     noise_skymap = minkasi.maps.SkyMap(lims, pixsize)
     for i, tod in enumerate(noise_vec.tods):
         tod.info["dat_calib"] *= (-1) ** ((minkasi.myrank + minkasi.nproc * i) % 2)
@@ -184,13 +175,12 @@ def postproc(dset: DataSet, cfg: dict, metamodel: MetaModel):
     noise_args = dset.info["minkasi_noise_args"]
     noise_kwargs = dset.info["minkasi_noise_kwargs"]
     outdir = dset.info["outdir"]
-    copy_noise = dset.info["copy_noise"]
     thresh = cfg["datasets"][dset.name].get("mask", None)
     if thresh and type(thresh) is not int:
         thresh = 20  # TODO: dynamically set threshold
     # Make signal maps
     if cfg.get("sig_map", cfg.get("map", True)):
-        todvec_minkasi = to_minkasi(dset.datavec, copy_noise, cfg["mem_starved"])
+        todvec_minkasi = to_minkasi(dset.datavec, cfg["mem_starved"])
         print_once("Making signal map")
         # First make the signal map and use it to re-estimate the TOD noise
         # Note that we don't want to mask here as otherwise that will leak into
@@ -210,10 +200,7 @@ def postproc(dset: DataSet, cfg: dict, metamodel: MetaModel):
             raise ValueError("No mapset returned!")
         todvec = dset.datavec
         if cfg["mem_starved"]:
-            todvec = from_minkasi(todvec_minkasi, dset.datavec.comm, True)
-        elif copy_noise:
-            for tod, tod_minkasi in zip(dset.datavec, todvec_minkasi.tods):
-                tod.noise = from_minkasi_noise(tod_minkasi)
+            todvec = from_minkasi(todvec_minkasi, dset.datavec.comm)
         else:
             for tod, tod_minkasi in zip(todvec, todvec_minkasi.tods):
                 mat = 0 * tod_minkasi.info["dat_calib"].copy()
@@ -250,7 +237,7 @@ def postproc(dset: DataSet, cfg: dict, metamodel: MetaModel):
             for i in range(int(np.ceil(len(todvec_minkasi.tods) / step))):
                 cur_tods = todvec_copy.tods[i * step : (i + 1) * step]
                 cur_vec = TODVec(cur_tods, todvec_copy.comm)
-                cur_vec = to_minkasi(cur_vec, copy_noise, cfg["mem_starved"])
+                cur_vec = to_minkasi(cur_vec, cfg["mem_starved"])
                 mm.make_maps(
                     cur_vec,
                     skymap,

@@ -18,12 +18,6 @@ parser.add_argument(
     action="store_true",
     help="If passed overwrite the input config instead of making a new one",
 )
-parser.add_argument(
-    "--wrap_noise",
-    "-w",
-    action="store_true",
-    help="If passed wrap the minkasi noise rather than use the JITted version of NoiseSmoothedSVD",
-)
 args = parser.parse_args()
 
 
@@ -71,17 +65,10 @@ mustang2["funcs"] = {
     "postproc": "mf.postproc",
     "postfit": "mf.postfit",
 }
-if args.wrap_noise:
-    print("Wrapping minkasi noise class")
-    mustang2["copy_noise"] = True
-    nargs = f"[{mustang2['noise']['class']}, '__call__', 'apply_noise', False, {mustang2['noise']['args'][1:]}"
-    mustang2["noise"]["class"] = "jn.NoiseWrapper"
-    mustang2["noise"]["args"] = nargs
-else:
-    print("Using default JITted noise, please check and tweak this as needed")
-    mustang2["noise"]["class"] = "jn.NoiseSmoothedSVD"
-    mustang2["noise"]["args"] = "[]"
-    mustang2["noise"]["kwargs"] = "{'fwhm':10}"
+print("Using default JITted noise, please check and tweak this as needed")
+mustang2["noise"]["class"] = "jn.NoiseSmoothedSVD"
+mustang2["noise"]["args"] = "[]"
+mustang2["noise"]["kwargs"] = "{'fwhm':10}"
 cfg["datasets"] = {"mustang2": mustang2}
 
 # Now lets save
