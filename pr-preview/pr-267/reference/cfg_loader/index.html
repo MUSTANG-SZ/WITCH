@@ -2363,8 +2363,7 @@ is restored afterwards, nothing else is changed.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>witch/fitter.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">703</span>
-<span class="normal">704</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">704</span>
 <span class="normal">705</span>
 <span class="normal">706</span>
 <span class="normal">707</span>
@@ -2450,7 +2449,8 @@ is restored afterwards, nothing else is changed.</p>
 <span class="normal">787</span>
 <span class="normal">788</span>
 <span class="normal">789</span>
-<span class="normal">790</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">aic_refit</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="n">metamodel</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">nonpara</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
+<span class="normal">790</span>
+<span class="normal">791</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">aic_refit</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="n">metamodel</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">nonpara</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Maximum likelihood under the initial noise model, for comparing models with the AIC.</span>
 
@@ -2749,8 +2749,7 @@ parameter bookkeeping, which every rank has, so all ranks raise together.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>witch/fitter.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1030</span>
-<span class="normal">1031</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1031</span>
 <span class="normal">1032</span>
 <span class="normal">1033</span>
 <span class="normal">1034</span>
@@ -2760,7 +2759,8 @@ parameter bookkeeping, which every rank has, so all ranks raise together.</p>
 <span class="normal">1038</span>
 <span class="normal">1039</span>
 <span class="normal">1040</span>
-<span class="normal">1041</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">deep_merge</span><span class="p">(</span><span class="n">a</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">b</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
+<span class="normal">1041</span>
+<span class="normal">1042</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">deep_merge</span><span class="p">(</span><span class="n">a</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">b</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Based on https://gist.github.com/angstwad/bf22d1822c38a92ec0a9?permalink_comment_id=3517209</span>
 <span class="sd">    """</span>
@@ -2978,21 +2978,7 @@ This is a <code>(npar, npar)</code> array.</p>
 <span class="normal">70</span>
 <span class="normal">71</span>
 <span class="normal">72</span>
-<span class="normal">73</span>
-<span class="normal">74</span>
-<span class="normal">75</span>
-<span class="normal">76</span>
-<span class="normal">77</span>
-<span class="normal">78</span>
-<span class="normal">79</span>
-<span class="normal">80</span>
-<span class="normal">81</span>
-<span class="normal">82</span>
-<span class="normal">83</span>
-<span class="normal">84</span>
-<span class="normal">85</span>
-<span class="normal">86</span>
-<span class="normal">87</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@partial</span><span class="p">(</span><span class="n">jax</span><span class="o">.</span><span class="n">jit</span><span class="p">,</span> <span class="n">static_argnames</span><span class="o">=</span><span class="p">(</span><span class="s2">"do_loglike"</span><span class="p">,</span> <span class="s2">"do_grad"</span><span class="p">,</span> <span class="s2">"do_curve"</span><span class="p">))</span>
+<span class="normal">73</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@partial</span><span class="p">(</span><span class="n">jax</span><span class="o">.</span><span class="n">jit</span><span class="p">,</span> <span class="n">static_argnames</span><span class="o">=</span><span class="p">(</span><span class="s2">"do_loglike"</span><span class="p">,</span> <span class="s2">"do_grad"</span><span class="p">,</span> <span class="s2">"do_curve"</span><span class="p">))</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">joint_objective</span><span class="p">(</span>
     <span class="n">metamodel</span><span class="p">:</span> <span class="s2">"MetaModel"</span><span class="p">,</span>
     <span class="n">do_loglike</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
@@ -3032,21 +3018,7 @@ This is a <code>(npar, npar)</code> array.</p>
 <span class="sd">        This is a `(npar, npar)` array.</span>
 <span class="sd">    """</span>
     <span class="n">global_comm</span> <span class="o">=</span> <span class="n">metamodel</span><span class="o">.</span><span class="n">global_comm</span>
-    <span class="n">npar</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">metamodel</span><span class="o">.</span><span class="n">parameters</span><span class="p">)</span>
-    <span class="n">loglike</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
-    <span class="n">grad</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">npar</span><span class="p">)</span>
-    <span class="n">curve</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="n">npar</span><span class="p">,</span> <span class="n">npar</span><span class="p">))</span>
-    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">metamodel</span><span class="o">.</span><span class="n">datasets</span><span class="p">)):</span>
-        <span class="n">_loglike</span><span class="p">,</span> <span class="n">_grad</span><span class="p">,</span> <span class="n">_curve</span> <span class="o">=</span> <span class="n">metamodel</span><span class="o">.</span><span class="n">datasets</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="o">.</span><span class="n">objective</span><span class="p">(</span>
-            <span class="n">metamodel</span><span class="p">,</span>
-            <span class="n">i</span><span class="p">,</span>
-            <span class="n">do_loglike</span><span class="p">,</span>
-            <span class="n">do_grad</span><span class="p">,</span>
-            <span class="n">do_curve</span><span class="p">,</span>
-        <span class="p">)</span>
-        <span class="n">loglike</span> <span class="o">+=</span> <span class="n">_loglike</span>
-        <span class="n">grad</span> <span class="o">=</span> <span class="n">grad</span><span class="o">.</span><span class="n">at</span><span class="p">[:]</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">_grad</span><span class="p">)</span>
-        <span class="n">curve</span> <span class="o">=</span> <span class="n">curve</span><span class="o">.</span><span class="n">at</span><span class="p">[:]</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">_curve</span><span class="p">)</span>
+    <span class="n">loglike</span><span class="p">,</span> <span class="n">grad</span><span class="p">,</span> <span class="n">curve</span> <span class="o">=</span> <span class="n">local_objective</span><span class="p">(</span><span class="n">metamodel</span><span class="p">,</span> <span class="n">do_loglike</span><span class="p">,</span> <span class="n">do_grad</span><span class="p">,</span> <span class="n">do_curve</span><span class="p">)</span>
     <span class="n">mpi4jax</span><span class="o">.</span><span class="n">barrier</span><span class="p">(</span><span class="n">comm</span><span class="o">=</span><span class="n">global_comm</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">do_loglike</span><span class="p">:</span>
         <span class="n">loglike</span> <span class="o">=</span> <span class="n">mpi4jax</span><span class="o">.</span><span class="n">allreduce</span><span class="p">(</span><span class="n">loglike</span><span class="p">,</span> <span class="n">MPI</span><span class="o">.</span><span class="n">SUM</span><span class="p">,</span> <span class="n">comm</span><span class="o">=</span><span class="n">global_comm</span><span class="p">)</span>
@@ -3631,8 +3603,7 @@ so we merge the original into the newly loaded one.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>witch/fitter.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1044</span>
-<span class="normal">1045</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1045</span>
 <span class="normal">1046</span>
 <span class="normal">1047</span>
 <span class="normal">1048</span>
@@ -3646,7 +3617,8 @@ so we merge the original into the newly loaded one.</p>
 <span class="normal">1056</span>
 <span class="normal">1057</span>
 <span class="normal">1058</span>
-<span class="normal">1059</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">load_config</span><span class="p">(</span><span class="n">start_cfg</span><span class="p">,</span> <span class="n">cfg_path</span><span class="p">):</span>
+<span class="normal">1059</span>
+<span class="normal">1060</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">load_config</span><span class="p">(</span><span class="n">start_cfg</span><span class="p">,</span> <span class="n">cfg_path</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    We want to load a config and if it has the key "base",</span>
 <span class="sd">    load that as well and merge them.</span>
@@ -5891,7 +5863,7 @@ This also has the chi-squared of the estimated parameters.</p>
 
 
 <h2 id="witch.cfg_loader.run_mh" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">run_mh</span><span class="p">(</span><span class="n">metamodel</span><span class="p">,</span> <span class="n">num_samples</span><span class="o">=</span><span class="mi">10000</span><span class="p">,</span> <span class="n">num_chains</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">burn_in</span><span class="o">=</span><span class="mf">0.1</span><span class="p">,</span> <span class="n">bound</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">prior_type</span><span class="o">=</span><span class="s1">'uniform'</span><span class="p">,</span> <span class="n">prior_err_scale</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">joint</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">dataset_ind</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">progress</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">proposal</span><span class="o">=</span><span class="s1">'cov'</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">run_mh</span><span class="p">(</span><span class="n">metamodel</span><span class="p">,</span> <span class="n">num_samples</span><span class="o">=</span><span class="mi">10000</span><span class="p">,</span> <span class="n">num_chains</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">burn_in</span><span class="o">=</span><span class="mf">0.1</span><span class="p">,</span> <span class="n">bound</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">prior_type</span><span class="o">=</span><span class="s1">'uniform'</span><span class="p">,</span> <span class="n">prior_err_scale</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">joint</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">dataset_ind</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">progress</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">proposal</span><span class="o">=</span><span class="s1">'cov'</span><span class="p">,</span> <span class="n">chain_mode</span><span class="o">=</span><span class="s1">'serial'</span><span class="p">)</span></code>
 
 </h2>
 
@@ -6109,6 +6081,24 @@ chains run in threads on a single dataset.</p>
                   <code>&#34;cov&#34;</code>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>chain_mode</code>
+            </td>
+            <td>
+                  <code>(serial, vmap)</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>How chains run with the joint likelihood: one after the other, or all in
+lockstep with a vmapped likelihood (<code>run_chains_vectorized</code>), which gives the
+same chains and is faster on GPUs. Ignored when <code>joint</code> is False.</p>
+              </div>
+            </td>
+            <td>
+                  <code>&#34;serial&#34;</code>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -6168,109 +6158,128 @@ chains run in threads on a single dataset.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>witch/metropolis_hastings.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">513</span>
-<span class="normal">514</span>
-<span class="normal">515</span>
-<span class="normal">516</span>
-<span class="normal">517</span>
-<span class="normal">518</span>
-<span class="normal">519</span>
-<span class="normal">520</span>
-<span class="normal">521</span>
-<span class="normal">522</span>
-<span class="normal">523</span>
-<span class="normal">524</span>
-<span class="normal">525</span>
-<span class="normal">526</span>
-<span class="normal">527</span>
-<span class="normal">528</span>
-<span class="normal">529</span>
-<span class="normal">530</span>
-<span class="normal">531</span>
-<span class="normal">532</span>
-<span class="normal">533</span>
-<span class="normal">534</span>
-<span class="normal">535</span>
-<span class="normal">536</span>
-<span class="normal">537</span>
-<span class="normal">538</span>
-<span class="normal">539</span>
-<span class="normal">540</span>
-<span class="normal">541</span>
-<span class="normal">542</span>
-<span class="normal">543</span>
-<span class="normal">544</span>
-<span class="normal">545</span>
-<span class="normal">546</span>
-<span class="normal">547</span>
-<span class="normal">548</span>
-<span class="normal">549</span>
-<span class="normal">550</span>
-<span class="normal">551</span>
-<span class="normal">552</span>
-<span class="normal">553</span>
-<span class="normal">554</span>
-<span class="normal">555</span>
-<span class="normal">556</span>
-<span class="normal">557</span>
-<span class="normal">558</span>
-<span class="normal">559</span>
-<span class="normal">560</span>
-<span class="normal">561</span>
-<span class="normal">562</span>
-<span class="normal">563</span>
-<span class="normal">564</span>
-<span class="normal">565</span>
-<span class="normal">566</span>
-<span class="normal">567</span>
-<span class="normal">568</span>
-<span class="normal">569</span>
-<span class="normal">570</span>
-<span class="normal">571</span>
-<span class="normal">572</span>
-<span class="normal">573</span>
-<span class="normal">574</span>
-<span class="normal">575</span>
-<span class="normal">576</span>
-<span class="normal">577</span>
-<span class="normal">578</span>
-<span class="normal">579</span>
-<span class="normal">580</span>
-<span class="normal">581</span>
-<span class="normal">582</span>
-<span class="normal">583</span>
-<span class="normal">584</span>
-<span class="normal">585</span>
-<span class="normal">586</span>
-<span class="normal">587</span>
-<span class="normal">588</span>
-<span class="normal">589</span>
-<span class="normal">590</span>
-<span class="normal">591</span>
-<span class="normal">592</span>
-<span class="normal">593</span>
-<span class="normal">594</span>
-<span class="normal">595</span>
-<span class="normal">596</span>
-<span class="normal">597</span>
-<span class="normal">598</span>
-<span class="normal">599</span>
-<span class="normal">600</span>
-<span class="normal">601</span>
-<span class="normal">602</span>
-<span class="normal">603</span>
-<span class="normal">604</span>
-<span class="normal">605</span>
-<span class="normal">606</span>
-<span class="normal">607</span>
-<span class="normal">608</span>
-<span class="normal">609</span>
-<span class="normal">610</span>
-<span class="normal">611</span>
-<span class="normal">612</span>
-<span class="normal">613</span>
-<span class="normal">614</span>
-<span class="normal">615</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">run_mh</span><span class="p">(</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">843</span>
+<span class="normal">844</span>
+<span class="normal">845</span>
+<span class="normal">846</span>
+<span class="normal">847</span>
+<span class="normal">848</span>
+<span class="normal">849</span>
+<span class="normal">850</span>
+<span class="normal">851</span>
+<span class="normal">852</span>
+<span class="normal">853</span>
+<span class="normal">854</span>
+<span class="normal">855</span>
+<span class="normal">856</span>
+<span class="normal">857</span>
+<span class="normal">858</span>
+<span class="normal">859</span>
+<span class="normal">860</span>
+<span class="normal">861</span>
+<span class="normal">862</span>
+<span class="normal">863</span>
+<span class="normal">864</span>
+<span class="normal">865</span>
+<span class="normal">866</span>
+<span class="normal">867</span>
+<span class="normal">868</span>
+<span class="normal">869</span>
+<span class="normal">870</span>
+<span class="normal">871</span>
+<span class="normal">872</span>
+<span class="normal">873</span>
+<span class="normal">874</span>
+<span class="normal">875</span>
+<span class="normal">876</span>
+<span class="normal">877</span>
+<span class="normal">878</span>
+<span class="normal">879</span>
+<span class="normal">880</span>
+<span class="normal">881</span>
+<span class="normal">882</span>
+<span class="normal">883</span>
+<span class="normal">884</span>
+<span class="normal">885</span>
+<span class="normal">886</span>
+<span class="normal">887</span>
+<span class="normal">888</span>
+<span class="normal">889</span>
+<span class="normal">890</span>
+<span class="normal">891</span>
+<span class="normal">892</span>
+<span class="normal">893</span>
+<span class="normal">894</span>
+<span class="normal">895</span>
+<span class="normal">896</span>
+<span class="normal">897</span>
+<span class="normal">898</span>
+<span class="normal">899</span>
+<span class="normal">900</span>
+<span class="normal">901</span>
+<span class="normal">902</span>
+<span class="normal">903</span>
+<span class="normal">904</span>
+<span class="normal">905</span>
+<span class="normal">906</span>
+<span class="normal">907</span>
+<span class="normal">908</span>
+<span class="normal">909</span>
+<span class="normal">910</span>
+<span class="normal">911</span>
+<span class="normal">912</span>
+<span class="normal">913</span>
+<span class="normal">914</span>
+<span class="normal">915</span>
+<span class="normal">916</span>
+<span class="normal">917</span>
+<span class="normal">918</span>
+<span class="normal">919</span>
+<span class="normal">920</span>
+<span class="normal">921</span>
+<span class="normal">922</span>
+<span class="normal">923</span>
+<span class="normal">924</span>
+<span class="normal">925</span>
+<span class="normal">926</span>
+<span class="normal">927</span>
+<span class="normal">928</span>
+<span class="normal">929</span>
+<span class="normal">930</span>
+<span class="normal">931</span>
+<span class="normal">932</span>
+<span class="normal">933</span>
+<span class="normal">934</span>
+<span class="normal">935</span>
+<span class="normal">936</span>
+<span class="normal">937</span>
+<span class="normal">938</span>
+<span class="normal">939</span>
+<span class="normal">940</span>
+<span class="normal">941</span>
+<span class="normal">942</span>
+<span class="normal">943</span>
+<span class="normal">944</span>
+<span class="normal">945</span>
+<span class="normal">946</span>
+<span class="normal">947</span>
+<span class="normal">948</span>
+<span class="normal">949</span>
+<span class="normal">950</span>
+<span class="normal">951</span>
+<span class="normal">952</span>
+<span class="normal">953</span>
+<span class="normal">954</span>
+<span class="normal">955</span>
+<span class="normal">956</span>
+<span class="normal">957</span>
+<span class="normal">958</span>
+<span class="normal">959</span>
+<span class="normal">960</span>
+<span class="normal">961</span>
+<span class="normal">962</span>
+<span class="normal">963</span>
+<span class="normal">964</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">run_mh</span><span class="p">(</span>
     <span class="n">metamodel</span><span class="p">,</span>
     <span class="n">num_samples</span><span class="o">=</span><span class="mi">10000</span><span class="p">,</span>
     <span class="n">num_chains</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
@@ -6283,6 +6292,7 @@ chains run in threads on a single dataset.</p>
     <span class="n">dataset_ind</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
     <span class="n">progress</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
     <span class="n">proposal</span><span class="o">=</span><span class="s2">"cov"</span><span class="p">,</span>
+    <span class="n">chain_mode</span><span class="o">=</span><span class="s2">"serial"</span><span class="p">,</span>
 <span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Run Metropolis-Hastings chains and summarize them into the metamodel.</span>
@@ -6319,6 +6329,10 @@ chains run in threads on a single dataset.</p>
 <span class="sd">    proposal : {"cov", "diag"}, default="cov"</span>
 <span class="sd">        ``cov`` proposes steps from the LM covariance in ``metamodel.cov``</span>
 <span class="sd">        (falls back to ``diag`` with the chosen prior_type if unusable); ``diag`` uses independent steps.</span>
+<span class="sd">    chain_mode : {"serial", "vmap"}, default="serial"</span>
+<span class="sd">        How chains run with the joint likelihood: one after the other, or all in</span>
+<span class="sd">        lockstep with a vmapped likelihood (``run_chains_vectorized``), which gives the</span>
+<span class="sd">        same chains and is faster on GPUs. Ignored when ``joint`` is False.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
@@ -6331,7 +6345,21 @@ chains run in threads on a single dataset.</p>
 <span class="sd">    acceptance_rates : np.ndarray</span>
 <span class="sd">        Acceptance rate of each chain.</span>
 <span class="sd">    """</span>
-    <span class="k">if</span> <span class="n">joint</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">chain_mode</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"serial"</span><span class="p">,</span> <span class="s2">"vmap"</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Unknown chain_mode </span><span class="si">{</span><span class="n">chain_mode</span><span class="si">}</span><span class="s2">, must be 'serial' or 'vmap'"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">joint</span> <span class="ow">and</span> <span class="n">chain_mode</span> <span class="o">==</span> <span class="s2">"vmap"</span><span class="p">:</span>
+        <span class="n">results</span> <span class="o">=</span> <span class="n">run_chains_vectorized</span><span class="p">(</span>
+            <span class="n">metamodel</span><span class="p">,</span>
+            <span class="n">num_samples</span><span class="p">,</span>
+            <span class="n">num_chains</span><span class="p">,</span>
+            <span class="n">bound</span><span class="p">,</span>
+            <span class="n">seed</span><span class="p">,</span>
+            <span class="n">prior_type</span><span class="p">,</span>
+            <span class="n">prior_err_scale</span><span class="p">,</span>
+            <span class="n">progress</span><span class="p">,</span>
+            <span class="n">proposal</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="k">elif</span> <span class="n">joint</span><span class="p">:</span>
         <span class="n">results</span> <span class="o">=</span> <span class="n">run_chains_serial</span><span class="p">(</span>
             <span class="n">metamodel</span><span class="p">,</span>
             <span class="n">num_samples</span><span class="p">,</span>
