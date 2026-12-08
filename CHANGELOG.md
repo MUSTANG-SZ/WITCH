@@ -1,3 +1,13 @@
+## 11.13.0 (2026-12-08)
+
+### Feat
+
+- run MH chains in lockstep with a vmapped likelihood (phase 4)
+
+### Perf
+
+- run MH steps in compiled blocks (phase 2)
+
 ## 11.12.0 (2026-12-04)
 
 ### Feat
