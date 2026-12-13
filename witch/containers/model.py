@@ -178,6 +178,11 @@ class Model:
         for struct in self.structures:
             rep += "\t" + struct.name + ":\n"
             for par in struct.parameters:
+                snr = jnp.where(
+                    jnp.isfinite(par.err) & (par.err != 0),
+                    jnp.abs(par.val / jnp.where(par.err != 0, par.err, 1.0)),
+                    0.0,
+                )
                 rep += (
                     "\t\t"
                     + par.name
@@ -192,7 +197,7 @@ class Model:
                     + " ± "
                     + str(par.err)
                     + " ("
-                    + str(jnp.abs(par.val / par.err))
+                    + str(snr)
                     + " σ)"
                     + "\n"
                 )
