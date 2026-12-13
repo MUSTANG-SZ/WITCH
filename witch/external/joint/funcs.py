@@ -23,14 +23,12 @@ VALID_METHODS = ["needlet"]
 def reduce_ds(datasets: tuple[DataSet, ...], targets: list[str]) -> tuple[DataSet, ...]:
     """
     Reduce datasets to only those that are relevant for the joint mapmaking process. Currently only supports the needlet method.
-
     Parameters
     ----------
     datasets : tuple[DataSet]
         A tuple of DataSet objects, each representing a different dataset to be combined in the joint mapmaking.
     targets : list[str]
         A list of dataset names that are relevant for the joint mapmaking process.
-
     Returns
     -------
     tuple[DataSet]
@@ -45,7 +43,6 @@ def _project(
     """
     What a map kind maps from item i (TOD or map) of a dataset: the data ("signal"), the data minus the model
     ("residual", the data itself if there is no model) or the model ("model").
-
     Parameters
     ----------
     ds : DataSet
@@ -58,7 +55,6 @@ def _project(
         The fitted metamodel.
     kind : str
         "signal", "residual" or "model".
-
     Returns
     -------
     NDArray
@@ -80,7 +76,6 @@ def _tod_input(
     uses expects them gone: left in, they are 3-10x the white noise per sample and land in the large scales and at
     the edge of the scan. The fit is done on what is mapped, so the residual is P(data - model), filtered like the
     signal P(data).
-
     Parameters
     ----------
     ds : DataSet
@@ -95,7 +90,6 @@ def _tod_input(
         "signal", "residual" or "model".
     detrend : bool
         Remove the polynomial drifts.
-
     Returns
     -------
     NDArray
@@ -111,7 +105,6 @@ def m2_todvec(
     """
     The TOD datasets of this rank as one minkasi TodVec holding what `kind` maps (see _tod_input). Ranks without TOD
     datasets get an empty TodVec, which still takes part in the collectives.
-
     Parameters
     ----------
     datasets : tuple[DataSet, ...]
@@ -122,7 +115,6 @@ def m2_todvec(
         "signal", "residual" or "model".
     detrend : bool
         Remove the per-detector polynomial drifts (fit_cm_plus_poly).
-
     Returns
     -------
     minkasi.tods.TodVec
@@ -145,7 +137,6 @@ def m2_data(
 ) -> list[NDArray]:
     """
     What `kind` maps (see _tod_input) for every TOD of this rank, in the order of m2_todvec (for JointMapper.remap).
-
     Parameters
     ----------
     datasets : tuple[DataSet, ...]
@@ -156,7 +147,6 @@ def m2_data(
         "signal", "residual" or "model".
     detrend : bool
         Remove the per-detector polynomial drifts (fit_cm_plus_poly).
-
     Returns
     -------
     list[NDArray]
@@ -166,7 +156,7 @@ def m2_data(
         _tod_input(ds, i, np.asarray(tod.data), metamodel, kind, detrend)
         for ds in datasets
         if ds.mode == "tod"
-        for i, tod in enumerate(ds.datavec)
+        for i, tod in enumerate(ds.datavec.iter_tods())
     ]
 
 
@@ -181,7 +171,6 @@ def truth_map(
     """
     The unfiltered model on the joint map's pixels, as the first TOD dataset of `targets` sees it (its beam and
     prefactor), computed on the first rank holding that dataset and broadcast. Collective.
-
     Parameters
     ----------
     datasets : tuple[DataSet, ...]
@@ -196,7 +185,6 @@ def truth_map(
         The joint map's datasets.
     skymap : minkasi.maps.SkyMap
         The joint map's pixelization.
-
     Returns
     -------
     NDArray | None
@@ -224,7 +212,6 @@ def truth_map(
 def _write(skymap: minkasi.maps.SkyMap, data: NDArray, path: str, comm: MPI.Intracomm):
     """
     Write a map on the joint map's pixelization from rank 0.
-
     Parameters
     ----------
     skymap : minkasi.maps.SkyMap
@@ -247,7 +234,6 @@ def act_pairs(
     """
     (map, ivar) of every map dataset on every rank, holding what `kind` maps (see _project), gathered to all ranks
     (the ACT term is computed on each).
-
     Parameters
     ----------
     datasets : tuple[DataSet, ...]
@@ -258,7 +244,6 @@ def act_pairs(
         Communicator spanning all datasets.
     kind : str
         "signal", "residual" or "model".
-
     Returns
     -------
     list[tuple[enmap.ndmap, enmap.ndmap]]
@@ -268,7 +253,7 @@ def act_pairs(
     for ds in datasets:
         if ds.mode != "map":
             continue
-        for i, imap in enumerate(ds.datavec):
+        for i, imap in enumerate(ds.datavec.iter_solutions()):
             dat = _project(ds, i, np.asarray(imap.data), metamodel, kind)
             # WITCH maps are (x, y) = FITS transposed; send plain arrays and the header string
             local.append(
@@ -286,17 +271,14 @@ def needlet_pixsize(pairs: list[tuple[enmap.ndmap, enmap.ndmap]]) -> float:
     The needlet map pixel the ACT maps force. minkasi's ACT term models every ACT pixel as ACT_OSAMP x ACT_OSAMP
     needlet pixels (and refuses anything else), so the needlet pixel is the ACT pixel / ACT_OSAMP: 3" for 30" ACT
     maps. It only sets the joint map's resolution, not the fit.
-
     Parameters
     ----------
     pairs : list[tuple[enmap.ndmap, enmap.ndmap]]
         (map, ivar) of the ACT maps (act_pairs).
-
     Returns
     -------
     float
         Needlet pixel size in arcsec.
-
     Raises
     ------
     ValueError
@@ -328,11 +310,9 @@ def joint_post_fit(
     """
     Post-fit function for multi-scale mapmaking, configured by cfg["joint_map"]. Currently only supports the needlet
     method. Called by witch.fitter when the config has a joint_map block.
-
     Collective: must be called on every rank of `comm`, whatever datasets the rank holds, and before the per-dataset
     postfit (act_map's postfit overwrites its map data with the residual and the model). The config checks below
     only read cfg, so all ranks raise together rather than some hanging in a collective.
-
     joint_map.maps lists the kinds to make: "signal" (the data), "residual" (data minus model, the default) and
     "model". All kinds share one mapper (the residual goes through the signal's with JointMapper.remap), and the
     model map is signal - residual: the model as it sits in the signal map. With "model", the unfiltered model on
@@ -341,7 +321,6 @@ def joint_post_fit(
     polynomial drifts from what is mapped from TODs, as the standalone mapper does (see _tod_input). With ACT maps
     the needlet pixel is set from them (needlet_pixsize, overriding joint_map.options.pixsize): it only sets the
     joint map's resolution.
-
     Parameters
     ----------
     datasets : tuple[DataSet, ...]
@@ -354,12 +333,10 @@ def joint_post_fit(
         Communicator spanning all datasets (witch.fitter.comm).
     outdir : str
         Output directory; maps go to <outdir>/<method>/<kind>_*.fits.
-
     Returns
     -------
     dict[str, NDArray]
         Final real space map per map kind, on every rank.
-
     Raises
     ------
     KeyError
@@ -391,9 +368,7 @@ def joint_post_fit(
         )
     if "model" in kinds and len(metamodel.models) == 0:
         raise ValueError("joint_map.maps has model but there is no model")
-
     detrend = jcfg.get("detrend", True)  # as minkasi.tods.io.read_tods, see _tod_input
-
     datasets = reduce_ds(datasets, targets=targets)
     out = {}
     odir = os.path.join(outdir, method)
@@ -445,11 +420,11 @@ def joint_post_fit(
                 if truth is not None:
                     out["truth"] = truth
                     _write(skymap, truth, os.path.join(odir, "model_truth.fits"), comm)
-        out = {kind: m for kind, m in out.items() if kind in kinds or kind == "truth"}
-
+            out = {
+                kind: m for kind, m in out.items() if kind in kinds or kind == "truth"
+            }
     else:
         raise NotImplementedError(
             f"Method '{method}' is not implemented. Not sure how you got here TBH."
         )
-
     return out

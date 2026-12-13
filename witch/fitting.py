@@ -147,16 +147,16 @@ def _success(
     return new_metamodel, new_grad, new_curve, new_delta_chisq, lmd
 
 
-def _metamodel_for_tod(metamodel: MetaModel, dataset_ind: int, tod):
+def _metamodel_for_tod(metamodel: MetaModel, dataset_ind: int, group):
     """
-    Copy of `metamodel` whose datasets only contain `tod` (a TOD or a map).
-    TODVecs store their elements in `tods` and SolutionSets in `solutions`.
+    Copy of `metamodel` whose datasets only contain `group` (a group of TODs or maps).
+    TODVecs store their groups in `tods` and SolutionSets in `solutions`.
     """
     datasets = []
     for index, dataset in enumerate(metamodel.datasets):
         dataset_copy = copy(dataset)
         datavec = dataset.datavec.copy()
-        items = [tod] if index == dataset_ind else []
+        items = [group] if index == dataset_ind else []
         if hasattr(datavec, "tods"):
             datavec.tods = items
         else:
@@ -173,21 +173,21 @@ def _make_tod_objectives(metamodel: MetaModel):
     objectives = []
     for dataset_ind, dataset in enumerate(metamodel.datasets):
         objective = getattr(dataset.objective, "__wrapped__", dataset.objective)
-        for tod in dataset.datavec:
-            # `WCSMap.xy` is a cached_property and `tod` is closed over as a constant,
-            # so if it is first evaluated inside jit a tracer gets cached on the map
-            # and leaks on the next trace. Populate the cache eagerly instead.
+        for group in dataset.datavec:
+            # `WCSMap.xy` is a cached_property and the group is closed over as a constant,
+            # so populate the cache eagerly to avoid leaking tracers across traces.
             if dataset.mode != "tod":
-                tod.xy
+                for solution in group:
+                    solution.xy
 
             def objective_for_tod(
                 current_metamodel,
                 dataset_ind=dataset_ind,
-                tod=tod,
+                group=group,
                 objective=objective,
             ):
                 chunk_metamodel = _metamodel_for_tod(
-                    current_metamodel, dataset_ind, tod
+                    current_metamodel, dataset_ind, group
                 )
                 return objective(chunk_metamodel, dataset_ind, True, True, True)
 

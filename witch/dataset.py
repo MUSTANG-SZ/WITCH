@@ -4,10 +4,8 @@ the spec of the required functions for all datasets.
 """
 
 from dataclasses import dataclass, field
-from inspect import Parameter
 from typing import TYPE_CHECKING, Protocol, Self, runtime_checkable
 
-import numpy as np
 from jax import Array
 from jax.tree_util import register_pytree_node_class
 from jitkasi.noise import NoiseModel
@@ -454,7 +452,7 @@ class DataSetData:
     metadata : tuple[MetaData]
         Tuple of `MetaData` instances to apply to model.
         This field is not part of the initialization function.
-    noise_class : NoiseModel
+    noise_class : type[NoiseModel]
         The noise model class used by this dataset.
     noise_args : tuple
         Positional arguments used when computing the noise model.
@@ -467,7 +465,7 @@ class DataSetData:
     objective: ObjectiveFunc
     datavec: DataVec
     metadata: tuple[MetaData, ...]
-    noise_class: NoiseModel
+    noise_class: type[NoiseModel]
     noise_args: tuple
     noise_kwargs: dict
 

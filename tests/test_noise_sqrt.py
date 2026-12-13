@@ -61,7 +61,8 @@ def test_assigning_data_falls_back_to_full_filter(tod_metamodel):
     # `L d` is only valid for the data it was computed from, jitkasi drops it on assignment
     mm = tod_metamodel()
     tod = mm.datasets[0].datavec[0]
-    tod.data = tod.data + 1.0
+    tod[0].data = tod[0].data + 1.0
+    tod.invalidate_cache()
     assert tod.ldata is None
     full = chisq_objective(mm, 0, True, True, True)
     tod.compute_ldata()

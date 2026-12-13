@@ -5,6 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 from astropy.io import fits
 from astropy.wcs import WCS
+from jitkasi.group import Group
 from jitkasi.solutions import SolutionSet, maps
 from jitkasi.wcs import JAXWCS
 from mpi4py import MPI
@@ -46,7 +47,6 @@ def load_maps(
 ) -> SolutionSet:
     """
     Load the ACT maps and ivar maps.
-
     Parameters
     ----------
     dset_name : str
@@ -58,7 +58,6 @@ def load_maps(
         `(map, ivar)` file name pairs from `get_files`.
     comm : MPI.Intracomm
         Communicator for the maps.
-
     Returns
     -------
     SolutionSet
@@ -67,7 +66,6 @@ def load_maps(
     map_names = [f[0] for f in fnames]
     ivar_names = [f[1] for f in fnames]
     map_glob = cfg["datasets"][dset_name].get("glob", "*_map.fits")
-
     imaps = []
     for fname, iname in zip(map_names, ivar_names):
         name = os.path.basename(fname)[: (1 - len(map_glob))]
@@ -85,9 +83,9 @@ def load_maps(
             # Match the zero-mean convention of the other datasets, this is a cutout
             # so its mean is not zero. The mean is ivar weighted and ignores empty pixels.
             dat = dat - jnp.sum(dat * ivar) / jnp.sum(ivar)
-        imaps += [maps.WCSMap(name, dat, comm, JAXWCS.from_astropy(wcs), ivar=ivar)]
+        imap = maps.WCSMap(name, dat, comm, JAXWCS.from_astropy(wcs), ivar=ivar)
+        imaps.append(Group([imap], noise=maps.NoiseWhite((ivar,))))
     mapset = SolutionSet(imaps, comm)
-
     return mapset
 
 
@@ -113,7 +111,6 @@ def make_metadata(dset_name: str, cfg: dict, info: dict) -> tuple[MetaData, ...]
         eval(str(cfg["datasets"][dset_name]["beam"]["amp2"])),
         max_npix=2 * int(r_map / dr),
     )
-
     return (
         BeamConvAndPrefac(
             beam, info["prefactor"], exclude=tuple(info["point_sources"])
@@ -141,24 +138,20 @@ def postfit(dset: DataSet, cfg: dict, metamodel: MetaModel):
                 "Somehow trying to make a residual or model map with no model defined!"
             )
         dset_ind = metamodel.get_dataset_ind(dset.name)
-        for i, imap in enumerate(dset.datavec):
+        for i, imap in enumerate(dset.datavec.iter_solutions()):
             pred = metamodel.model_proj(dset_ind, i)
-
             if res_map:
-                imap.data = imap.data - pred
                 hdu = fits.PrimaryHDU(
-                    data=np.asarray(imap.data).T, header=imap.wcs.to_header()
+                    data=np.asarray(imap.data - pred).T, header=imap.wcs.to_header()
                 )
                 hdul = fits.HDUList([hdu])
                 hdul.writeto(
                     os.path.join(outdir, dset.name, f"{imap.name}_residual.fits"),
                     overwrite=True,
                 )
-
             if mod_map:
-                imap.data = pred
                 hdu = fits.PrimaryHDU(
-                    data=np.asarray(imap.data).T, header=imap.wcs.to_header()
+                    data=np.asarray(pred).T, header=imap.wcs.to_header()
                 )
                 hdul = fits.HDUList([hdu])
                 hdul.writeto(

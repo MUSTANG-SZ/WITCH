@@ -194,7 +194,7 @@ def process_tods(cfg, dataset, metamodel):
 
     dset_ind = metamodel_cur.get_dataset_ind(dataset.name)
     todvec.comm.barrier()
-    for i, tod in enumerate(todvec.tods):
+    for i, tod in enumerate(todvec.iter_data()):
         if sim:
             if cfg["wnoise"]:
                 temp = jnp.percentile(
@@ -215,9 +215,12 @@ def process_tods(cfg, dataset, metamodel):
 
             pred = metamodel_cur.model_proj(dset_ind, i)
             tod.data += pred
-        tod.compute_noise(
-            dataset.noise_class, None, *dataset.noise_args, **dataset.noise_kwargs
+
+    for group in todvec:
+        args, kwargs = _group_noise_args(
+            group, dataset.noise_args, dataset.noise_kwargs
         )
+        group.compute_noise(dataset.noise_class, None, *args, **kwargs)
     return todvec
 
 
@@ -256,6 +259,17 @@ def resolve_noise_args(imap, args: tuple, kwargs: dict) -> tuple[list, dict]:
     return [ev(a) for a in args], {k: ev(v) for k, v in kwargs.items()}
 
 
+def _group_noise_args(group, args, kwargs):
+    def resolve(value):
+        if isinstance(value, str) and value.startswith("self"):
+            return tuple(eval(value, {"self": item}) for item in group)
+        return value
+
+    return [resolve(value) for value in args], {
+        key: resolve(value) for key, value in kwargs.items()
+    }
+
+
 def process_maps(cfg, dataset, metamodel, sim_noise_kwargs=None):
     """
     Prepare the maps of a dataset: simulate them if requested and compute the noise model.
@@ -292,7 +306,7 @@ def process_maps(cfg, dataset, metamodel, sim_noise_kwargs=None):
         )
 
     dset_ind = metamodel_cur.get_dataset_ind(dataset.name)
-    for i, imap in enumerate(mapset):
+    for i, imap in enumerate(mapset.iter_data()):
         if sim:
             if jnp.all(imap.ivar == 0):
                 print_once(
@@ -333,9 +347,12 @@ def process_maps(cfg, dataset, metamodel, sim_noise_kwargs=None):
             pred = metamodel_cur.model_proj(dset_ind, i)
             imap.data = imap.data + pred
         print("Map scale: ", jnp.mean(jnp.abs(imap.data)))
-        imap.compute_noise(
-            dataset.noise_class, None, *dataset.noise_args, **dataset.noise_kwargs
+
+    for group in mapset:
+        args, kwargs = _group_noise_args(
+            group, dataset.noise_args, dataset.noise_kwargs
         )
+        group.compute_noise(dataset.noise_class, None, *args, **kwargs)
     return mapset
 
 
@@ -458,14 +475,17 @@ def _save_model(cfg, metamodel, desc_str, nonpara=False):
 
 def _reestimate_noise(metamodel):
     for i, dataset in enumerate(metamodel.datasets):
-        for j, data in enumerate(dataset.datavec):
-            pred = metamodel.model_proj(i, j)
-            data.compute_noise(
-                dataset.noise_class,
-                data.data - pred,
-                *dataset.noise_args,
-                **dataset.noise_kwargs,
+        j = 0
+        for group in dataset.datavec:
+            residuals = []
+            for data in group:
+                pred = metamodel.model_proj(i, j)
+                residuals.append(data.data - pred)
+                j += 1
+            args, kwargs = _group_noise_args(
+                group, dataset.noise_args, dataset.noise_kwargs
             )
+            group.compute_noise(dataset.noise_class, tuple(residuals), *args, **kwargs)
     return metamodel
 
 
@@ -691,13 +711,11 @@ def _initial_noise(metamodel):
     noise settings and is the same for every model fit to the same data.
     """
     for dataset in metamodel.datasets:
-        for data in dataset.datavec:
-            data.compute_noise(
-                dataset.noise_class,
-                None,
-                *dataset.noise_args,
-                **dataset.noise_kwargs,
+        for group in dataset.datavec:
+            args, kwargs = _group_noise_args(
+                group, dataset.noise_args, dataset.noise_kwargs
             )
+            group.compute_noise(dataset.noise_class, None, *args, **kwargs)
     return metamodel
 
 

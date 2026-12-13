@@ -5,6 +5,7 @@ Dataclass for storing multi model and dataset systems.
 from copy import copy, deepcopy
 from dataclasses import dataclass
 from functools import cached_property
+from itertools import islice
 from typing import Self
 
 import dill
@@ -35,7 +36,6 @@ class MetaModel:
     Class that manages multiple models and datasets at once.
     This enables computing a single model for multiple datasets
     as well as multiple models with shared parameters.
-
     Attributes
     ----------
     global_comm : MPI.Comm | MPI.Intracomm
@@ -95,7 +95,6 @@ class MetaModel:
         """
         Check if another `MetaModel` instance is compatible with this one.
         Used for checkpointing.
-
         Arguments
         ---------
         other : MetaModel
@@ -104,14 +103,12 @@ class MetaModel:
             Also check the datasets, `model_map` and `metadata_map`.
             These only hold the datasets living on this MPI task, so only compare
             them against a checkpoint saved by a task with the same datasets.
-
         Returns
         -------
         compatible : bool
             True if compatible,
             False if not.
         """
-        # Check models
         if len(self.models) != len(other.models):
             return False
         for sm, om in zip(self.models, other.models):
@@ -121,27 +118,21 @@ class MetaModel:
             return False
         if not check_local:
             return True
-
-        # Check datasets (just names for now)
         if len(self.datasets) != len(other.datasets):
             return False
         for sd, od in zip(self.datasets, other.datasets):
             if sd.name != od.name:
                 return False
-
-        # Check mappings
         if self.model_map != other.model_map:
             return False
         if self.metadata_map != other.metadata_map:
             return False
-
         return True
 
     @cached_property
     def par_names(self) -> tuple[str]:
         """
         Get the parameter names in the same order as `self.parameters`.
-
         Returns
         -------
         par_name : jax.Array
@@ -150,14 +141,12 @@ class MetaModel:
         par_names = np.zeros_like(self.parameters, dtype="U128")
         for model, par_map in zip(self.models, self.parameter_map):
             par_names[list(par_map)] = np.array(model.par_names, dtype="U128")
-
         return tuple(par_names.tolist())
 
     @property
     def to_fit(self) -> jax.Array:
         """
-        Get which parameters will  be fit this round in the same order `self.parameters`.
-
+        Get which parameters will be fit this round in the same order `self.parameters`.
         Returns
         -------
         to_fit : jax.Array
@@ -166,7 +155,6 @@ class MetaModel:
         to_fit = jnp.zeros_like(self.parameters, dtype=bool)
         for model, par_map in zip(self.models, self.parameter_map):
             to_fit = to_fit.at[jnp.array(par_map)].set(jnp.array(model.to_fit))
-
         return to_fit
 
     @property
@@ -175,7 +163,6 @@ class MetaModel:
         Get the indices of the parameters that will be fit this round.
         Unlike `to_fit` this is built from static information only, so it is
         a concrete array even inside `jax.jit`.
-
         Returns
         -------
         to_fit_idx : np.ndarray
@@ -184,14 +171,12 @@ class MetaModel:
         to_fit = np.zeros(self.parameters.shape[0], dtype=bool)
         for model, par_map in zip(self.models, self.parameter_map):
             to_fit[np.array(par_map)] = np.array(model.to_fit)
-
         return np.flatnonzero(to_fit)
 
     @cached_property
     def to_fit_ever(self) -> jax.Array:
         """
         Get which parameters will ever be fit in the same order `self.parameters`.
-
         Returns
         -------
         to_fit_ever : jax.Array
@@ -202,14 +187,12 @@ class MetaModel:
             to_fit_ever = to_fit_ever.at[jnp.array(par_map)].set(
                 jnp.array(model.to_fit_ever)
             )
-
         return to_fit_ever
 
     @cached_property
     def priors(self) -> tuple[jax.Array, jax.Array]:
         """
         Get priors in the same order as `self.parameters`.
-
         Returns
         -------
         priors_low : jax.Array
@@ -222,14 +205,12 @@ class MetaModel:
         for model, par_map in zip(self.models, self.parameter_map):
             priors_low = priors_low.at[jnp.array(par_map)].set(model.priors[0])
             priors_high = priors_high.at[jnp.array(par_map)].set(model.priors[1])
-
         return priors_low, priors_high
 
     @cached_property
     def cur_round(self) -> jax.Array:
         """
         Get the current round of fitting.
-
         Returns
         -------
         cur_round : int
@@ -237,14 +218,12 @@ class MetaModel:
         """
         cur_rounds = jnp.array([model.cur_round for model in self.models]).ravel()
         cur_round = cur_rounds[0]
-
         return cur_round
 
     @cached_property
     def n_rounds(self) -> jax.Array:
         """
         Get the total rounds of fitting.
-
         Returns
         -------
         n_rounds : int
@@ -252,7 +231,6 @@ class MetaModel:
         """
         n_rounds_all = jnp.array([model.n_rounds for model in self.models]).ravel()
         n_rounds = n_rounds_all[0]
-
         return n_rounds
 
     def model_grid(self, dataset_ind: int) -> jax.Array:
@@ -260,12 +238,10 @@ class MetaModel:
         Get the model for a dataset on the computed grid.
         This currently assumes that all models have the same grid.
         This does apply metadata (ie. beam convolution+prefactor).
-
         Parameters
         ----------
         dataset_ind : int
             The index of the dataset in `self.datasets` to use.
-
         Returns
         -------
         model_grid : jax.Array
@@ -287,14 +263,12 @@ class MetaModel:
     def model_proj(self, dataset_ind: int, datavec_ind: int) -> jax.Array:
         """
         Project the models held in the metamodel to some data in a dataset.
-
         Parameters
         ----------
         dataset_ind : int
             The index of the dataset in `self.datasets` to use.
         datavec_ind : int
             The index of the data in `self.datasets[dataset_ind].datavec` to use.
-
         Returns
         -------
         model_proj : jax.Array
@@ -304,14 +278,9 @@ class MetaModel:
         dset = self.datasets[dataset_ind]
         m_map = self.model_map[dataset_ind]
         md_map = self.metadata_map[dataset_ind]
-        data = dset.datavec[datavec_ind]
-        if dset.mode == "tod":
-            x = data.x
-            y = data.y
-        else:
-            x, y = data.xy
-        x = x * wu.rad_to_arcsec
-        y = y * wu.rad_to_arcsec
+        data = next(islice(dset.datavec.iter_data(), datavec_ind, None))
+        x = data.x * wu.rad_to_arcsec
+        y = data.y * wu.rad_to_arcsec
         proj = jnp.zeros_like(x)
         for i in m_map:
             model = self.models[i]
@@ -328,14 +297,12 @@ class MetaModel:
     def model_grad_proj(self, dataset_ind: int, datavec_ind: int) -> jax.Array:
         """
         Project the models held in the metamodel to some data in a dataset.
-
         Parameters
         ----------
         dataset_ind : int
             The index of the dataset in `self.datasets` to use.
         datavec_ind : int
             The index of the data in `self.datasets[dataset_ind].datavec` to use.
-
         Returns
         -------
         model_grad_proj : jax.Array
@@ -345,14 +312,9 @@ class MetaModel:
         dset = self.datasets[dataset_ind]
         m_map = self.model_map[dataset_ind]
         md_map = self.metadata_map[dataset_ind]
-        data = dset.datavec[datavec_ind]
-        if dset.mode == "tod":
-            x = data.x
-            y = data.y
-        else:
-            x, y = data.xy
-        x = x * wu.rad_to_arcsec
-        y = y * wu.rad_to_arcsec
+        data = next(islice(dset.datavec.iter_data(), datavec_ind, None))
+        x = data.x * wu.rad_to_arcsec
+        y = data.y * wu.rad_to_arcsec
         proj_grad = jnp.zeros(self.parameters.shape + x.shape)
         for i in m_map:
             model = self.models[i]
@@ -374,12 +336,10 @@ class MetaModel:
     def get_dataset_ind(self, dset_name: str) -> int:
         """
         Get the index of a dataset
-
         Parameters
         ----------
         dset_name : str
             The name of the dataset to find
-
         Returns
         -------
         dataset_ind : int
@@ -398,7 +358,6 @@ class MetaModel:
         """
         Update the parameter values and errors as well as the model chi-squared
         for all models in the metamodel.
-
         Parameters
         ----------
         pars : jax.Array
@@ -413,7 +372,6 @@ class MetaModel:
         chisq : jax.Array
             The new chi-squared.
             Should be a scalar float array.
-
         Returns
         -------
         updated : MetaModel
@@ -434,19 +392,16 @@ class MetaModel:
             )
             for model, par_map in zip(self.models, self.parameter_map)
         )
-
         return copy(self)
 
     def add_round(self, to_fit: jax.Array) -> Self:
         """
         Add an additional round to the metamodel.
-
         Parameters
         ----------
         to_fit : jax.Array
             Boolean array denoting which parameters to fit this round.
             Should be in the same order as `self.parameters`.
-
         Returns
         -------
         updated : MetaModel
@@ -461,18 +416,15 @@ class MetaModel:
             model.add_round(to_fit[jnp.array(par_map)])
             for model, par_map in zip(self.models, self.parameter_map)
         )
-
         return self
 
     def set_round(self, new_round: int) -> Self:
         """
         Set the round of the metamodel.
-
         Parameters
         ----------
         new_round : int
             The number of the round to go to.
-
         Returns
         -------
         updated : MetaModel
@@ -486,13 +438,11 @@ class MetaModel:
         self.__dict__.pop("to_fit", None)
         for model in self.models:
             model.cur_round = new_round
-
         return self
 
     def save(self, path: str, state: dict = {}):
         """
         Serialize the model to a file with dill.
-
         Parameters
         ----------
         path : str
@@ -517,13 +467,11 @@ class MetaModel:
     def load(cls, path: str) -> tuple[Self, dict]:
         """
         Load the model from a file with dill.
-
         Parameters
         ----------
         path : str
             The path to the saved model.
             Does not check to see if the path is valid.
-
         Returns
         -------
         model : MetaModel
@@ -537,12 +485,10 @@ class MetaModel:
     def remove_structs(self, cfg):
         """
         Create a new metamodel with marked structures removed.
-
         Parameters
         ----------
         cfg : dict
             The config loaded into a dict.
-
         Returns
         -------
         metamodel : MetaModel
@@ -566,7 +512,6 @@ class MetaModel:
     ) -> Self:
         """
         Create an instance of metamodel from a witcher config.
-
         Parameters
         ----------
         global_comm: MPI.Comm | MPI.Intracomm | wu.NullComm,
@@ -577,14 +522,12 @@ class MetaModel:
             The dataset data to associate with this model
         remove_structs : bool, default: False
             If True don't include structures marked for removal.
-
         Returns
         -------
         metamodel : MetaModel
             The metamodel described by the config.
         """
         metacfg = cfg.get("metamodel", {})
-
         # First lets load all the models
         mlist = metacfg.get("models", ["model"])
         models = tuple(
@@ -592,7 +535,6 @@ class MetaModel:
             for model_field in mlist
         )
         model_ind = {model_field: i for i, model_field in enumerate(mlist)}
-
         # Now lets make the model map
         mmap = metacfg.get("model_map", {dset.name: mlist for dset in datasets})
         model_map = tuple(
@@ -601,11 +543,8 @@ class MetaModel:
             )
             for dset in datasets
         )
-
         par_map, pars, errs, cov = _compute_par_map_and_pars(metacfg, models)
-
         metadata_map = _compute_metadata_map(models, datasets)
-
         return cls(
             global_comm,
             models,
@@ -636,14 +575,12 @@ class MetaModel:
             self.parameter_map,
             self.metadata_map,
         )
-
         return (children, aux_data)
 
     @classmethod
     def tree_unflatten(cls, aux_data, children) -> Self:
         global_comm, model_map, parameter_map, metadata_map = aux_data
         models, datasets, parameters, errs, cov, chisq = children
-
         return cls(
             global_comm,
             models,
@@ -658,10 +595,7 @@ class MetaModel:
         )
 
 
-def _compute_par_map_and_pars(
-    metacfg,
-    models,
-):
+def _compute_par_map_and_pars(metacfg, models):
     # Figure out parameter map and use to get initial parameters
     # Non-parametric stuff is treated as seperate and flat here (ie. name_0, name_1, etc.)
     pmap = metacfg.get("parameter_map", [])
@@ -725,7 +659,6 @@ def _compute_par_map_and_pars(
         par_map += [tuple(int(i) for i in _par_map)]
         n += npar
     par_map = tuple(par_map)
-
     return par_map, pars, errs, cov
 
 

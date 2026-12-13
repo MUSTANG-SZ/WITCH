@@ -1,13 +1,11 @@
 """
 Noise models for maps where the CMB is a significant noise source.
-
 The CMB power spectrum is the lensed TT spectrum of the Planck 2018 cosmology, stored in
 `witch/data/lensed_tt_planck2018.npz`, so CAMB is not needed by default. To use another
 cosmology generate a spectrum with `generate_lensed_dl` (needs the optional `camb` extra) and
 pass it as `dl` to `cmb_cl`, `cmb_covariance` or `NoiseCMBMap`, see `scripts/make_lensed_dl.py`
 to store one. CAMB also covers the scales above the patch size that a covariance measured
 from a map cannot.
-
 Note
 ----
 This is an interim model that is expected to be replaced by the multi-frequency
@@ -46,10 +44,8 @@ PLANCK2018 = {
 def generate_lensed_dl(lmax: int = 10000, **cosmology: float) -> np.ndarray:
     """
     Lensed LCDM TT spectrum from CAMB.
-
     Needs the optional `camb` dependency. The stored default spectrum was made with this
     function and the Planck 2018 parameters, see `scripts/make_lensed_dl.py`.
-
     Parameters
     ----------
     lmax : int, default: 10000
@@ -57,12 +53,10 @@ def generate_lensed_dl(lmax: int = 10000, **cosmology: float) -> np.ndarray:
     **cosmology
         Parameters passed to `camb.set_params`, overriding the Planck 2018 values in
         `PLANCK2018`, e.g. `H0=70.0`.
-
     Returns
     -------
     dl : np.ndarray
         D_l = l(l+1)C_l/2pi in uK_CMB^2, indexed by l.
-
     Raises
     ------
     ImportError
@@ -75,7 +69,6 @@ def generate_lensed_dl(lmax: int = 10000, **cosmology: float) -> np.ndarray:
             "Generating a CMB spectrum needs the optional `camb` dependency, "
             "install it with `pip install camb`."
         ) from e
-
     pars = camb.set_params(
         **{**PLANCK2018, **cosmology}, lmax=lmax, lens_potential_accuracy=1
     )
@@ -87,17 +80,14 @@ def generate_lensed_dl(lmax: int = 10000, **cosmology: float) -> np.ndarray:
 def _lensed_dl(lmax: int = 10000) -> np.ndarray:
     """
     Stored lensed LCDM TT spectrum for the Planck 2018 cosmology.
-
     Parameters
     ----------
     lmax : int, default: 10000
         Maximum multipole, at most the `lmax` of the stored spectrum.
-
     Returns
     -------
     dl : np.ndarray
         D_l = l(l+1)C_l/2pi in uK_CMB^2, indexed by l.
-
     Raises
     ------
     ValueError
@@ -121,7 +111,6 @@ def cmb_cl(
 ) -> np.ndarray:
     """
     Beam smoothed lensed CMB plus a crude white foreground power spectrum.
-
     Parameters
     ----------
     ell : np.ndarray
@@ -133,7 +122,6 @@ def cmb_cl(
     dl : np.ndarray, optional
         Lensed CMB D_l in uK_CMB^2 indexed by l, from `generate_lensed_dl`.
         Defaults to the stored Planck 2018 spectrum.
-
     Returns
     -------
     cl : np.ndarray
@@ -151,7 +139,6 @@ def cmb_covariance(
 ) -> np.ndarray:
     """
     Pixel-pixel covariance of the beam smoothed CMB on a flat patch.
-
     Parameters
     ----------
     shape : tuple[int, int]
@@ -160,7 +147,6 @@ def cmb_covariance(
         Pixel size in arcmin.
     **kwargs
         Passed to `cmb_cl`.
-
     Returns
     -------
     cov : np.ndarray
@@ -186,12 +172,10 @@ def cmb_covariance_multiband(
 ) -> np.ndarray:
     """
     Joint covariance of the primary CMB in several bands on the same flat patch.
-
     The CMB is the same sky in every band (in uK_CMB) so the bands are perfectly correlated
     apart from their beams. Block `(i, j)` has the spectrum times `b_i(l) b_j(l)`, which for
     Gaussian beams is the single band form with `fwhm = sqrt((fwhm_i^2 + fwhm_j^2) / 2)`.
     The crude white foreground term is only added to the auto blocks.
-
     Parameters
     ----------
     shape : tuple[int, int]
@@ -204,7 +188,6 @@ def cmb_covariance_multiband(
         Foreground D_l at l=3000 in uK^2 for the auto blocks, see `cmb_cl`.
     dl : np.ndarray, optional
         Lensed CMB D_l indexed by l, see `cmb_cl`.
-
     Returns
     -------
     cov : np.ndarray
@@ -232,12 +215,10 @@ def cmb_covariance_multiband(
 def ring_cross_spectra(noise: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """
     Ring averaged cross power of the noise realisations of several bands.
-
     Parameters
     ----------
     noise : np.ndarray
         Shape `(nband, nreal, n, n)`.
-
     Returns
     -------
     power : np.ndarray
@@ -264,14 +245,12 @@ def ring_cross_spectra(noise: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def noise_covariance(power: np.ndarray, ix: np.ndarray, iy: np.ndarray) -> np.ndarray:
     """
     Stationary noise covariance of a set of pixels from the 2D power.
-
     Parameters
     ----------
     power : np.ndarray
         Output of `ring_cross_spectra`, `(nband, nband, n, n)`.
     ix, iy : np.ndarray
         Pixel indices of the pixels to use, flattened.
-
     Returns
     -------
     cov : np.ndarray
@@ -295,7 +274,6 @@ class NoiseCMBMap:
     Dense map noise model: white instrument noise from `ivar` plus a CMB covariance.
     The mean of the map is also marginalised over since cutouts have an arbitrary offset.
     This is a registered pytree and only suitable for small maps (the inverse is dense).
-
     Attributes
     ----------
     ninv : jax.Array
@@ -309,27 +287,27 @@ class NoiseCMBMap:
         self.shape = shape
 
     @jit
-    def apply_noise(self, dat: jnp.ndarray) -> jnp.ndarray:
+    def apply_noise(self, dat: tuple[jnp.ndarray, ...]) -> tuple[jnp.ndarray, ...]:
         """
         Apply the inverse covariance to a map.
-
         Parameters
         ----------
         dat : jax.Array
             Map to filter, with shape `self.shape`.
-
         Returns
         -------
         dat_filt : jax.Array
             `N^-1 dat` with the same shape as `dat`.
         """
-        return (self.ninv @ dat.ravel()).reshape(self.shape)
+        if len(dat) != 1:
+            raise ValueError("NoiseCMBMap expects a group containing one map")
+        return ((self.ninv @ dat[0].ravel()).reshape(self.shape),)
 
     @classmethod
     def compute(
         cls,
-        dat: jnp.ndarray,
-        ivar: jnp.ndarray,
+        dat: tuple[jnp.ndarray, ...],
+        ivar: tuple[jnp.ndarray, ...],
         pix_deg: float,
         cmb_scale: float = 1.0,
         mean_sigma: float = 1e3,
@@ -337,7 +315,6 @@ class NoiseCMBMap:
     ) -> Self:
         """
         Build the noise model.
-
         Parameters
         ----------
         dat : jax.Array
@@ -352,13 +329,19 @@ class NoiseCMBMap:
             Prior width on the map offset in uK.
         **kwargs
             Passed to `cmb_covariance`, e.g. `fwhm_arcmin` or `dl`.
-
         Returns
         -------
         noise_model : NoiseCMBMap
             The noise model.
         """
-        ivar = np.asarray(ivar, dtype=float).ravel()
+        if len(dat) != 1 or len(ivar) != 1:
+            raise ValueError("NoiseCMBMap expects a group containing one map")
+        if isinstance(pix_deg, tuple):
+            if len(pix_deg) != 1:
+                raise ValueError("NoiseCMBMap expects one pixel size")
+            pix_deg = pix_deg[0]
+        dat = dat[0]
+        ivar = np.asarray(ivar[0], dtype=float).ravel()
         white = np.where(ivar > 0, 1.0 / np.where(ivar > 0, ivar, 1.0), 1e12)
         cov = cmb_scale * cmb_covariance(
             dat.shape, abs(float(pix_deg)) * 60.0, **kwargs
@@ -379,7 +362,6 @@ class NoiseCMBMap:
         """
         Draw a noise realisation from the same model `compute` uses, minus the mean prior.
         The ivar weighted mean is removed to match `load_maps`, and pixels with no weight are zeroed.
-
         Parameters
         ----------
         key : jax.Array
@@ -394,7 +376,6 @@ class NoiseCMBMap:
             Multiplier on the CMB covariance.
         **kwargs
             Passed to `cmb_covariance`, e.g. `fwhm_arcmin` or `dl`.
-
         Returns
         -------
         noise : jax.Array
@@ -425,11 +406,9 @@ class NoiseCMBMap:
 class NoiseSpectrum(NoiseCMBMap):
     """
     Dense map noise model from an empirically measured stationary power spectrum.
-
     The spectrum is the output of `ring_cross_spectra` for a single band, measured for example
     on control fields of the same map. The mean of the map is marginalised over.
     Only suitable for small maps (the inverse is dense), the pixels must match the spectrum grid.
-
     Warning
     -------
     Interim model kept for comparisons: it assumes a stationary, periodic noise measured offline
@@ -439,15 +418,14 @@ class NoiseSpectrum(NoiseCMBMap):
     @classmethod
     def compute(
         cls,
-        dat: jnp.ndarray,
-        ivar: jnp.ndarray,
+        dat: tuple[jnp.ndarray, ...],
+        ivar: tuple[jnp.ndarray, ...],
         pix_deg: float,
         power_path: str,
         mean_sigma: float = 1e-4,
     ) -> Self:
         """
         Build the noise model.
-
         Parameters
         ----------
         dat : jax.Array
@@ -460,13 +438,15 @@ class NoiseSpectrum(NoiseCMBMap):
             `.npy` file with the `(n, n)` 2D noise power.
         mean_sigma : float, default: 1e-4
             Prior width on the map offset in map units.
-
         Returns
         -------
         noise_model : NoiseSpectrum
             The noise model.
         """
         _ = (ivar, pix_deg)
+        if len(dat) != 1:
+            raise ValueError("NoiseSpectrum expects a group containing one map")
+        dat = dat[0]
         warnings.warn(
             "NoiseSpectrum is an interim, stationary-noise approximation kept for comparisons "
             "and is not the ACT noise model; do not use it for science results.",

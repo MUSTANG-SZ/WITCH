@@ -1,5 +1,6 @@
 import jax.numpy as jnp
 import numpy as np
+from jitkasi.group import Group
 from jitkasi.tod import TOD, TODVec
 from mpi4py import MPI
 
@@ -16,6 +17,9 @@ class _DataVec:
     def __iter__(self):
         return iter(self.tods)
 
+    def iter_data(self):
+        return iter(self.tods)
+
     def copy(self):
         return _DataVec(self.tods)
 
@@ -28,7 +32,7 @@ class _Dataset:
 
     def objective(self, metamodel, dataset_ind, do_loglike, do_grad, do_curve):
         del dataset_ind, do_loglike, do_grad, do_curve
-        tods = metamodel.datasets[0].datavec.tods
+        tods = list(metamodel.datasets[0].datavec.iter_data())
         assert len(tods) == 1
         value = tods[0]
         return (
@@ -60,7 +64,7 @@ class _MetaModel:
 class _QuadraticDataset(_Dataset):
     def objective(self, metamodel, dataset_ind, do_loglike, do_grad, do_curve):
         del dataset_ind, do_loglike, do_grad, do_curve
-        target = metamodel.datasets[0].datavec.tods[0]
+        target = metamodel.datasets[0].datavec.tods[0][0]
         residual = target - metamodel.parameters[0]
         return (
             0.5 * residual**2,
@@ -93,7 +97,7 @@ def _mean_objective(metamodel, dataset_ind, do_loglike, do_grad, do_curve):
     """Quadratic objective that pulls the one parameter to the mean TOD value."""
     del do_loglike, do_grad, do_curve
     chisq, grad = 0.0, 0.0
-    for tod in metamodel.datasets[dataset_ind].datavec.tods:
+    for tod in metamodel.datasets[dataset_ind].datavec.iter_data():
         residual = tod.data.mean() - metamodel.parameters[0]
         chisq += 0.5 * residual**2
         grad += residual
@@ -115,7 +119,14 @@ def _real_metamodel(values):
         for v in values
     ]
     dataset = DataSetData(
-        "test", "tod", _mean_objective, TODVec(tods, MPI.COMM_WORLD), (), None, (), {}
+        "test",
+        "tod",
+        _mean_objective,
+        TODVec([Group([tod]) for tod in tods], MPI.COMM_WORLD),
+        (),
+        None,
+        (),
+        {},
     )
     return MetaModel(
         NullComm(),

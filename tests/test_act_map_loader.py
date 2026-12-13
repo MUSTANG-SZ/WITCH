@@ -38,7 +38,7 @@ def _load(tmp_path: Path, zero_mean: bool) -> af.maps.WCSMap:
         "datasets": {"act": {"zero_mean": zero_mean}},
     }
     fnames = af.get_files("act", cfg)
-    return af.load_maps("act", cfg, fnames, MPI.COMM_WORLD)[0]
+    return af.load_maps("act", cfg, fnames, MPI.COMM_WORLD)[0][0]
 
 
 @pytest.fixture
