@@ -318,47 +318,45 @@ def postfit(dset: DataSet, cfg: dict, metamodel: MetaModel):
             cfg["datasets"][dset.name]["dograd"],
             thresh=thresh,
         )
-        # Make Model maps
-        if cfg.get("model_map", False):
-            print_once("Making model map")
-            if metamodel is None:
-                raise ValueError(
-                    "Somehow trying to make a model map with no model defined!"
-                )
-            model_skymap = minkasi.maps.SkyMap(lims, pixsize)
-            dataset_ind = metamodel.get_dataset_ind(dset.name)
-            # to_minkasi copies the data so dset.datavec is untouched
-            model_todvec = to_minkasi(dset.datavec, False)
-            for i, tod in enumerate(model_todvec.tods):
-                # Keep the noise from the real data so the model is filtered like the data map
-                tod.set_noise(
-                    minkasi_noise_class,
-                    tod.info["dat_calib"],
-                    False,
-                    *minkasi_noise_args,
-                    **minkasi_noise_kwargs,
-                )
-                tod.info["dat_calib"] = np.ascontiguousarray(
-                    np.array(metamodel.model_proj(dataset_ind, i))
-                )
-            mm.make_maps(
-                model_todvec,
-                model_skymap,
-                minkasi_noise_class,
-                minkasi_noise_args,
-                minkasi_noise_kwargs,
-                os.path.join(outdir, dset.name, "model"),
-                cfg["datasets"][dset.name]["npass"],
-                cfg["datasets"][dset.name]["dograd"],
-                thresh=thresh,
+    # Make Model maps
+    if cfg.get("model_map", False):
+        print_once("Making model map")
+        if metamodel is None:
+            raise ValueError(
+                "Somehow trying to make a model map with no model defined!"
             )
-            # The beam is sampled at coords.dr, so evaluate there and interpolate onto the map pixels (see model_on_skymap)
-            dr = float(eval(str(cfg["coords"]["dr"])))
-            model_skymap.map = model_on_skymap(metamodel, dataset_ind, model_skymap, dr)
-            if minkasi.myrank == 0:
-                model_skymap.write(
-                    os.path.join(outdir, dset.name, "model", "truth.fits")
-                )
+        model_skymap = minkasi.maps.SkyMap(lims, pixsize)
+        dataset_ind = metamodel.get_dataset_ind(dset.name)
+        # to_minkasi copies the data so dset.datavec is untouched
+        model_todvec = to_minkasi(dset.datavec, False)
+        for i, tod in enumerate(model_todvec.tods):
+            # Keep the noise from the real data so the model is filtered like the data map
+            tod.set_noise(
+                minkasi_noise_class,
+                tod.info["dat_calib"],
+                False,
+                *minkasi_noise_args,
+                **minkasi_noise_kwargs,
+            )
+            tod.info["dat_calib"] = np.ascontiguousarray(
+                np.array(metamodel.model_proj(dataset_ind, i))
+            )
+        mm.make_maps(
+            model_todvec,
+            model_skymap,
+            minkasi_noise_class,
+            minkasi_noise_args,
+            minkasi_noise_kwargs,
+            os.path.join(outdir, dset.name, "model"),
+            cfg["datasets"][dset.name]["npass"],
+            cfg["datasets"][dset.name]["dograd"],
+            thresh=thresh,
+        )
+        # The beam is sampled at coords.dr, so evaluate there and interpolate onto the map pixels (see model_on_skymap)
+        dr = float(eval(str(cfg["coords"]["dr"])))
+        model_skymap.map = model_on_skymap(metamodel, dataset_ind, model_skymap, dr)
+        if minkasi.myrank == 0:
+            model_skymap.write(os.path.join(outdir, dset.name, "model", "truth.fits"))
 
 
 def resampled_wcs(
