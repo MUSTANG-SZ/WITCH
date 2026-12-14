@@ -1,3 +1,10 @@
+## 11.15.0 (2026-12-14)
+
+### Fix
+
+- vimming too fast makes typos
+- nan handling
+
 ## 11.14.0 (2026-12-08)
 
 ### Feat
