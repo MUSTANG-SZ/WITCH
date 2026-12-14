@@ -136,83 +136,39 @@ def calc_like_joint_batched(metamodel: MetaModel, pars: jax.Array):
     return mpi4jax.allreduce(loglike, MPI.SUM, comm=metamodel.global_comm)
 
 
-@partial(jax.jit, static_argnames=("prior_type", "proposal"))
-def draw_samp(
+@jax.jit
+def _cov_proposal_factor(cov, mask):
+    """Compute a reusable Cholesky factor, or flag an unusable covariance."""
+    cov = jnp.asarray(cov)
+    mask = jnp.asarray(mask, dtype=bool)
+    sub = jnp.where(mask[:, None] & mask[None, :], cov, 0.0)
+    diag = jnp.diag(sub)
+    sub = sub + jnp.diag(jnp.where(mask, 1e-10 * diag, 1.0))
+    # Test definiteness before Cholesky: debug_nans raises if Cholesky
+    # is attempted on a singular or indefinite covariance.
+    finite = jnp.all(jnp.isfinite(sub))
+    safe_sub = jnp.where(finite, sub, jnp.eye(sub.shape[0], dtype=sub.dtype))
+    eigenvalues = jnp.linalg.eigvalsh(safe_sub)
+    valid = finite & jnp.all(jnp.where(mask, diag > 0, True)) & jnp.all(eigenvalues > 0)
+    factor = jax.lax.cond(
+        valid,
+        lambda a: jnp.linalg.cholesky(a),
+        lambda a: jnp.eye(a.shape[0], dtype=a.dtype),
+        safe_sub,
+    )
+    return factor, valid
+
+
+def _diagonal_proposal(
     metamodel,
     key,
-    bound=2,
-    prior_type="uniform",
-    err_scale=1.0,
-    parameter_scale=None,
-    proposal="diag",
-    pars=None,
+    bound,
+    prior_type,
+    err_scale,
+    parameter_scale,
+    pars,
 ):
-    """
-    Draw a masked proposal from a uniform or normal distribution.
-
-    Uniform and normal proposals are centered on the current parameters and
-    use ``metamodel.errs`` to set their step widths. Uniform-prior bounds are
-    enforced by the acceptance test. Parameters outside ``metamodel.to_fit``
-    remain unchanged.
-
-    Parameters
-    ----------
-    metamodel : witch.containers.MetaModel
-        Model containing parameters, priors, errors, and the fit mask.
-    key : jax.Array
-        JAX PRNG key used for the proposal.
-    bound : float, default=2
-        Fallback scale for proposal widths when fitted errors or prior bounds
-        cannot provide a finite width.
-    prior_type : {"uniform", "normal"}, default="uniform"
-        Prior and symmetric proposal distribution to use.
-    err_scale : float, default=1.0
-        Scale factor for proposal widths derived from ``metamodel.errs``.
-    parameter_scale : jax.Array, optional
-        Fixed scale for normalized coordinates. If omitted, derive it from the
-        current parameters and errors.
-    proposal : {"diag", "cov"}, default="diag"
-        ``diag`` uses independent per-parameter steps. ``cov`` draws a
-        correlated gaussian step from ``metamodel.cov`` restricted to the
-        fitted parameters and scaled by ``2.38 / sqrt(n_fit) * err_scale``
-        (the optimal random-walk scaling). It falls back to ``diag`` with
-        the ``prior_type`` diagonal step if the covariance is not positive definite.
-    pars : jax.Array, optional
-        Parameters to center the proposal on. Defaults to ``metamodel.parameters``.
-        Passing the chain state here avoids building an updated metamodel.
-
-    Returns
-    -------
-    jax.Array
-        Proposed full parameter vector.
-    """
-    pars = jnp.asarray(metamodel.parameters if pars is None else pars)
-    if proposal == "cov":
-        mask = jnp.asarray(metamodel.to_fit)
-        n_fit = jnp.maximum(jnp.sum(mask), 1)
-        cov = jnp.asarray(metamodel.cov)
-        sub = jnp.where(mask[:, None] & mask[None, :], cov, 0.0)
-        diag = jnp.diag(sub)
-        # Unit variance for unfit params keeps the cholesky well defined
-        sub = sub + jnp.diag(jnp.where(mask, 1e-10 * diag, 1.0))
-        chol = jnp.linalg.cholesky(sub)
-        step = chol @ jax.random.normal(key, shape=pars.shape)
-        step = step * 2.38 / jnp.sqrt(n_fit) * err_scale
-        ok = jnp.all(jnp.isfinite(chol)) & jnp.all(jnp.where(mask, diag > 0, True))
-        return jax.lax.cond(
-            ok,
-            lambda: jnp.where(mask, pars + step, pars),
-            lambda: draw_samp.__wrapped__(
-                metamodel,
-                key,
-                bound,
-                prior_type,
-                err_scale,
-                parameter_scale,
-                "diag",
-                pars,
-            ),
-        )
+    """Draw the existing diagonal proposal without a nested JIT call."""
     if parameter_scale is None:
         errs_for_scale = jnp.abs(jnp.asarray(metamodel.errs))
         parameter_scale = jnp.where(
@@ -253,6 +209,92 @@ def draw_samp(
 
     new_pars = normalized_new_pars * parameter_scale
     return jnp.where(metamodel.to_fit, new_pars, pars)
+
+
+@partial(jax.jit, static_argnames=("prior_type", "proposal"))
+def draw_samp(
+    metamodel,
+    key,
+    bound=2,
+    prior_type="uniform",
+    err_scale=1.0,
+    parameter_scale=None,
+    proposal="diag",
+    pars=None,
+    cov_factor=None,
+):
+    """
+    Draw a masked proposal from a uniform or normal distribution.
+
+    Uniform and normal proposals are centered on the current parameters and
+    use ``metamodel.errs`` to set their step widths. Uniform-prior bounds are
+    enforced by the acceptance test. Parameters outside ``metamodel.to_fit``
+    remain unchanged.
+
+    Parameters
+    ----------
+    metamodel : witch.containers.MetaModel
+        Model containing parameters, priors, errors, and the fit mask.
+    key : jax.Array
+        JAX PRNG key used for the proposal.
+    bound : float, default=2
+        Fallback scale for proposal widths when fitted errors or prior bounds
+        cannot provide a finite width.
+    prior_type : {"uniform", "normal"}, default="uniform"
+        Prior and symmetric proposal distribution to use.
+    err_scale : float, default=1.0
+        Scale factor for proposal widths derived from ``metamodel.errs``.
+    parameter_scale : jax.Array, optional
+        Fixed scale for normalized coordinates. If omitted, derive it from the
+        current parameters and errors.
+    proposal : {"diag", "cov"}, default="diag"
+        ``diag`` uses independent per-parameter steps. ``cov`` draws a
+        correlated gaussian step from ``metamodel.cov`` restricted to the
+        fitted parameters and scaled by ``2.38 / sqrt(n_fit) * err_scale``
+        (the optimal random-walk scaling). It falls back to ``diag`` with
+        the ``prior_type`` diagonal step if the covariance is not positive definite.
+    pars : jax.Array, optional
+        Parameters to center the proposal on. Defaults to ``metamodel.parameters``.
+        Passing the chain state here avoids building an updated metamodel.
+    cov_factor : tuple, optional
+        Precomputed covariance Cholesky factor and validity flag, reused
+        across proposals in the same chain.
+
+    Returns
+    -------
+    jax.Array
+        Proposed full parameter vector.
+    """
+    pars = jnp.asarray(metamodel.parameters if pars is None else pars)
+    if proposal == "cov":
+        mask = jnp.asarray(metamodel.to_fit)
+        n_fit = jnp.maximum(jnp.sum(mask), 1)
+        chol, ok = (
+            _cov_proposal_factor(metamodel.cov, mask)
+            if cov_factor is None
+            else cov_factor
+        )
+
+        def correlated(_):
+            step = chol @ jax.random.normal(key, shape=pars.shape)
+            step = step * 2.38 / jnp.sqrt(n_fit) * err_scale
+            return jnp.where(mask, pars + step, pars)
+
+        def diagonal(_):
+            return _diagonal_proposal(
+                metamodel,
+                key,
+                bound,
+                prior_type,
+                err_scale,
+                parameter_scale,
+                pars,
+            )
+
+        return jax.lax.cond(ok, correlated, diagonal, operand=None)
+    return _diagonal_proposal(
+        metamodel, key, bound, prior_type, err_scale, parameter_scale, pars
+    )
 
 
 @partial(jax.jit, static_argnames=("prior_type",))
@@ -332,6 +374,7 @@ def _mh_step(
     err_scale,
     parameter_scale,
     proposal,
+    cov_factor=None,
 ):
     """
     One Metropolis-Hastings step: propose with ``draw_samp``, evaluate, accept or reject.
@@ -373,6 +416,7 @@ def _mh_step(
         parameter_scale=parameter_scale,
         proposal=proposal,
         pars=state,
+        cov_factor=cov_factor,
     )
     # Compare log posteriors to avoid exponentiating likelihoods.
     candidate_logpost = calc_like_func(
@@ -439,6 +483,7 @@ def _mh_step_batched(
     err_scale,
     parameter_scale,
     proposal,
+    cov_factor=None,
 ):
     """
     One Metropolis-Hastings step of several chains in lockstep, with the joint likelihood.
@@ -475,6 +520,7 @@ def _mh_step_batched(
             parameter_scale=parameter_scale,
             proposal=proposal,
             pars=pars,
+            cov_factor=cov_factor,
         )
 
     candidates = jax.vmap(propose)(sample_keys, states)
@@ -593,6 +639,11 @@ def metropolis_hastings(
         metamodel, prior_err_scale
     )
     key = jax.random.key(seed)
+    cov_factor = (
+        _cov_proposal_factor(metamodel.cov, metamodel.to_fit)
+        if proposal == "cov"
+        else None
+    )
     step_args = dict(
         calc_like_func=calc_like_func,
         dataset_ind=dataset_ind,
@@ -602,6 +653,7 @@ def metropolis_hastings(
         err_scale=prior_err_scale,
         parameter_scale=parameter_scale,
         proposal=proposal,
+        cov_factor=cov_factor,
     )
 
     # Compute current log-posterior (log likelihood + log prior)
@@ -797,6 +849,11 @@ def run_chains_vectorized(
     current_state, parameter_scale, prior_args = _chain_setup(
         metamodel, prior_err_scale
     )
+    cov_factor = (
+        _cov_proposal_factor(metamodel.cov, metamodel.to_fit)
+        if proposal == "cov"
+        else None
+    )
     step_args = dict(
         prior_args=prior_args,
         prior_type=prior_type,
@@ -804,6 +861,7 @@ def run_chains_vectorized(
         err_scale=prior_err_scale,
         parameter_scale=parameter_scale,
         proposal=proposal,
+        cov_factor=cov_factor,
     )
     states = jnp.tile(current_state, (num_chains, 1))
     keys = jax.vmap(jax.random.key)(seed + jnp.arange(num_chains))

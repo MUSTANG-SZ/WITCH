@@ -1,6 +1,5 @@
 """
 Dataset functions for NIKA2 TODs.
-
 Only file discovery and loading are NIKA2 specific.
 Everything downstream (noise, mapmaking, metadata) reuses the minkasi dataset functions.
 """
@@ -11,6 +10,7 @@ from copy import deepcopy
 
 import minkasi
 import numpy as np
+from jitkasi.group import Group
 from jitkasi.tod import TODVec
 from mpi4py import MPI
 
@@ -27,7 +27,6 @@ from .io import read_xdr
 def _beam_pars(dset_name: str, cfg: dict) -> tuple[np.ndarray, np.ndarray, float]:
     """
     Get the multi-gaussian beam parameters from the config.
-
     Returns
     -------
     fwhms : np.ndarray
@@ -74,7 +73,6 @@ def make_metadata(dset_name: str, cfg: dict, info: dict) -> tuple[MetaData, ...]
     r_map = eval(str(cfg["coords"]["r_map"]))
     fwhms, amps, extent = _beam_pars(dset_name, cfg)
     beam = wu.beam_multi_gauss(dr, fwhms, amps, extent, max_npix=2 * int(r_map / dr))
-
     return (
         BeamConvAndPrefac(
             beam, info["prefactor"], exclude=tuple(info["point_sources"])
@@ -104,7 +102,6 @@ def get_files(dset_name: str, cfg: dict) -> list:
     tod_names.sort()
     ntods = cfg["datasets"][dset_name].get("ntods", None)
     tod_names = tod_names[:ntods]
-
     return tod_names
 
 
@@ -112,7 +109,6 @@ def load_tods(dset_name: str, cfg: dict, fnames: list, comm: MPI.Intracomm) -> T
     if minkasi.have_mpi:
         update_minkasi(minkasi, comm)
         update_minkasi(mm.minkasi, comm)
-
     dset_cfg = cfg["datasets"][dset_name]
     max_nan_frac = float(dset_cfg.get("max_nan_frac", 0.1))
     tods = []
@@ -132,8 +128,6 @@ def load_tods(dset_name: str, cfg: dict, fnames: list, comm: MPI.Intracomm) -> T
             minkasi.tods.processing.downsample_tod(dat)
         minkasi.tods.processing.truncate_tod(dat)
         tod = minkasi.tods.Tod(dat)
-
-        tods += [from_minkasi_tod(deepcopy(tod))]
+        tods += [Group([from_minkasi_tod(deepcopy(tod))])]
     todvec = TODVec(tods, comm)
-
     return todvec

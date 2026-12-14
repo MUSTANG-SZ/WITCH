@@ -8,6 +8,7 @@ from astropy.io import fits
 from astropy.wcs import WCS
 from jax import Array, vmap
 from jax.tree_util import register_pytree_node_class
+from jitkasi.group import Group
 from jitkasi.solutions import SolutionSet, maps
 from jitkasi.wcs import JAXWCS
 from mpi4py import MPI
@@ -46,7 +47,6 @@ def load_maps(
 ) -> SolutionSet:
     map_names = fnames
     map_glob = cfg["datasets"][dset_name].get("glob", "*data*.fits")
-
     imaps = []
     for fname in map_names:
         name = os.path.basename(fname)[: (1 - len(map_glob))]
@@ -62,7 +62,7 @@ def load_maps(
         factor = 300 / len(dat_cut)
         dat = zoom(dat_cut, factor, order=0)
         f.close()
-        imaps += [maps.WCSMap(name, dat, comm, JAXWCS.from_astropy(wcs))]
+        imaps += [Group([maps.WCSMap(name, dat, comm, JAXWCS.from_astropy(wcs))])]
     mapset = SolutionSet(imaps, comm)
     return mapset
 
@@ -87,7 +87,6 @@ def load_exps(dset_name: str, cfg: dict, struct_names: list):
     maproot_dset = os.path.join(maproot, dset_name)
     if os.path.isdir(maproot_dset):
         maproot = maproot_dset
-
     # import exposure maps
     exp_glob = cfg["datasets"][dset_name].get("glob", "*exp*.fits")
     exp_fnames = glob.glob(os.path.join(maproot, exp_glob))
@@ -130,7 +129,6 @@ def load_beams(dset_name: str, cfg: dict, struct_names: list):
     maproot_dset = os.path.join(maproot, dset_name)
     if os.path.isdir(maproot_dset):
         maproot = maproot_dset
-
     # import beams
     beam_glob = cfg["datasets"][dset_name].get("glob", "*psf*.fits")
     beam_fnames = glob.glob(os.path.join(maproot, beam_glob))
@@ -162,7 +160,6 @@ def load_back(dset_name: str, cfg: dict):
     maproot_dset = os.path.join(maproot, dset_name)
     if os.path.isdir(maproot_dset):
         maproot = maproot_dset
-
     back_glob = cfg["datasets"][dset_name].get("glob", "*back*.fits")
     back_fname = glob.glob(os.path.join(maproot, back_glob))[0]
     back_name = os.path.splitext(os.path.basename(back_fname))[0]
@@ -217,13 +214,11 @@ class ExpConvProj(MetaData):
     def tree_flatten(self) -> tuple[tuple, tuple]:
         children = (self.exp_map, self.beam_map, self.prefactor)
         aux_data = tuple()
-
         return (children, aux_data)
 
     @classmethod
     def tree_unflatten(cls, aux_data, children) -> Self:
         _ = aux_data
-
         return cls(*children)
 
 
@@ -242,13 +237,11 @@ class BackgroundProj(MetaData):
     def tree_flatten(self) -> tuple[tuple, tuple]:
         children = (self.back_map,)
         aux_data = tuple()
-
         return (children, aux_data)
 
     @classmethod
     def tree_unflatten(cls, aux_data, children) -> Self:
         _ = aux_data
-
         return cls(children[0])
 
 
@@ -256,17 +249,14 @@ def make_metadata(dset_name: str, cfg: dict, info: dict) -> tuple[MetaData, ...]
     _ = info
     dr = eval(str(cfg["coords"]["dr"]))
     struct_names = cfg["model"]["structures"].keys()
-
     exp_maps = load_exps(dset_name, cfg, struct_names)
     beam_maps = load_beams(dset_name, cfg, struct_names)
     back_map = load_back(dset_name, cfg)
     prefactors = get_prefact(cfg, struct_names, info)
-
     metadata = []
     for idx in range(len(struct_names)):
         metadata += [ExpConvProj(exp_maps[idx], beam_maps[idx], prefactors[idx])]
     metadata += [BackgroundProj(back_map)]
-
     return tuple(metadata)
 
 
@@ -290,21 +280,19 @@ def postfit(dset: DataSet, cfg: dict, metamodel: MetaModel):
                 "Somehow trying to make a residual or model map with no model defined!"
             )
         dset_ind = metamodel.get_dataset_ind(dset.name)
-        for i, imap in enumerate(dset.datavec):
+        for i, imap in enumerate(dset.datavec.iter_solutions()):
             pred = metamodel.model_proj(dset_ind, i)
-
             if res_map:
-                imap.data = imap.data - pred
-                hdu = fits.PrimaryHDU(data=imap.data, header=imap.wcs.to_header())
+                hdu = fits.PrimaryHDU(
+                    data=imap.data - pred, header=imap.wcs.to_header()
+                )
                 hdul = fits.HDUList([hdu])
                 hdul.writeto(
                     os.path.join(outdir, dset.name, "residual.fits"),
                     overwrite=True,
                 )
-
             if mod_map:
-                imap.data = pred
-                hdu = fits.PrimaryHDU(data=imap.data, header=imap.wcs.to_header())
+                hdu = fits.PrimaryHDU(data=pred, header=imap.wcs.to_header())
                 hdul = fits.HDUList([hdu])
                 hdul.writeto(
                     os.path.join(outdir, dset.name, "truth.fits"),
@@ -317,12 +305,10 @@ def postfit(dset: DataSet, cfg: dict, metamodel: MetaModel):
             raise ValueError(
                 "Somehow trying to make a model map with no model defined!"
             )
-        for imap in dset.datavec:
+        for imap in dset.datavec.iter_solutions():
             x, y = imap.xy
             pred = metamodel.to_map(x * wu.rad_to_arcsec, y * wu.rad_to_arcsec)
-            imap.data = pred
-
-            hdu = fits.PrimaryHDU(data=imap.data, header=imap.wcs.to_header())
+            hdu = fits.PrimaryHDU(data=pred, header=imap.wcs.to_header())
             hdul = fits.HDUList([hdu])
             hdul.writeto(
                 os.path.join(outdir, dset.name, f"{imap.name}_truth.fits"),
@@ -340,17 +326,15 @@ def make_metadata(dset_name: str, cfg: dict, comm: MPI.Intracomm) -> tuple:
     maproot_dset = os.path.join(maproot, dset_name)
     if os.path.isdir(maproot_dset):
         maproot = maproot_dset
-
     back_glob = cfg["datasets"][dset_name].get("glob", "*back*.fits")
     back_fname = glob.glob(os.path.join(maproot, back_glob))[0]
     back_name = os.path.splitext(os.path.basename(back_fname))[0]
     # The actual map
     f: fits.HDUList = fits.open(fname)
-    wcs = WCS(f[0].header)  # type: ignore
-    dat = jnp.array(f[0].data.copy().T)  # type: ignore
+    wcs = WCS(f[0].header) # type: ignore
+    dat = jnp.array(f[0].data.copy().T) # type: ignore
     f.close()
     back_map = [maps.WCSMap(name, dat, comm, JAXWCS.from_astropy(wcs))]
-
     meta_list = [beams, exp_maps, back_map]
     metadata = tuple(meta_list)
     print("type metadata: ", type(metadata[0][0]))

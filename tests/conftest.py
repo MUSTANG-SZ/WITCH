@@ -7,6 +7,7 @@ import jax.numpy as jnp
 import jitkasi.noise as jn
 import numpy as np
 import pytest
+from jitkasi.group import Group
 from jitkasi.tod import TOD, TODVec
 from mpi4py import MPI
 
@@ -171,8 +172,9 @@ def _tod_metamodel(ntod=2, comm=None):
         y = (40 * np.sin(1.3 * t)[None, :] + offs[:, 1:]) / rad_to_arcsec
         dat = correlated_noise(rng, ndet, nsamp)
         tod = TOD(jnp.asarray(dat), jnp.asarray(x), jnp.asarray(y))
-        tod.compute_noise(jn.NoiseSmoothedSVD, None, fwhm=10.0)
-        tods.append(tod)
+        group = Group([tod])
+        group.compute_noise(jn.NoiseSmoothedSVD, None, fwhm=10.0)
+        tods.append(group)
     dataset = DataSetData(
         "test",
         "tod",

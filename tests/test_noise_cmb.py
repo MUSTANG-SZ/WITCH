@@ -30,14 +30,14 @@ def test_apply_noise_inverts_covariance() -> None:
     """N^-1 applied to a map matches a direct solve, and the model downweights smooth modes."""
     shape = (8, 8)
     ivar = jnp.full(shape, 0.01)
-    noise = NoiseCMBMap.compute(jnp.zeros(shape), ivar, 0.5 / 60)
+    noise = NoiseCMBMap.compute((jnp.zeros(shape),), (ivar,), 0.5 / 60)
     rng = np.random.default_rng(0)
     dat = jnp.asarray(rng.normal(size=shape))
     cov = np.linalg.inv(np.asarray(noise.ninv))
-    out = np.asarray(noise.apply_noise(dat)).ravel()
+    out = np.asarray(noise.apply_noise((dat,))[0]).ravel()
     assert np.allclose(cov @ out, np.asarray(dat).ravel(), rtol=1e-3, atol=1e-3)
     flat = jnp.ones(shape)
-    assert float(jnp.sum(flat * noise.apply_noise(flat))) < 1e-2 * float(
+    assert float(jnp.sum(flat * noise.apply_noise((flat,))[0])) < 1e-2 * float(
         jnp.sum(flat * flat * ivar)
     )
 
@@ -66,7 +66,9 @@ def test_noise_spectrum_warns_interim(tmp_path) -> None:
     np.save(tmp_path / "p.npy", power)
     dat = np.zeros((4, 4))
     with pytest.warns(UserWarning, match="interim"):
-        NoiseSpectrum.compute(dat, np.ones_like(dat), 1.0, str(tmp_path / "p.npy"))
+        NoiseSpectrum.compute(
+            (dat,), (np.ones_like(dat),), 1.0, str(tmp_path / "p.npy")
+        )
 
 
 def test_cmb_sample_properties() -> None:
@@ -139,7 +141,8 @@ def _sim_map(sim_noise_kwargs: dict | None) -> np.ndarray:
     from types import SimpleNamespace
 
     from astropy.wcs import WCS
-    from jitkasi.solutions import maps
+    from jitkasi.group import Group
+    from jitkasi.solutions import SolutionSet, maps
     from jitkasi.wcs import JAXWCS
     from mpi4py import MPI
 
@@ -160,7 +163,7 @@ def _sim_map(sim_noise_kwargs: dict | None) -> np.ndarray:
     )
     dataset = SimpleNamespace(
         name="act",
-        datavec=[imap],
+        datavec=SolutionSet([Group([imap])], MPI.COMM_WORLD),
         info={},
         noise_class=NoiseCMBMap,
         noise_args=("self.ivar", "self.wcs.cdelt[0]"),
@@ -172,7 +175,7 @@ def _sim_map(sim_noise_kwargs: dict | None) -> np.ndarray:
     )
     cfg = {"sim": True, "wnoise": False, "sim_seed": 3}
     out = fitter.process_maps(cfg, dataset, metamodel, sim_noise_kwargs)
-    return np.asarray(out[0].data)
+    return np.asarray(next(out.iter_data()).data)
 
 
 def test_sim_noise_kwargs_override_the_sim_only() -> None:

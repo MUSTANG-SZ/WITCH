@@ -8,6 +8,7 @@ import minkasi
 import numpy as np
 from astropy.convolution import Gaussian2DKernel, convolve
 from astropy.wcs import WCS
+from jitkasi.group import Group
 from jitkasi.tod import TODVec
 from minkasi.tools import presets_by_source as pbs
 from mpi4py import MPI
@@ -48,7 +49,6 @@ def get_files(dset_name: str, cfg: dict) -> list:
     tod_names.sort()
     ntods = cfg["datasets"][dset_name].get("ntods", None)
     tod_names = tod_names[:ntods]
-
     return tod_names
 
 
@@ -66,10 +66,8 @@ def load_tods(dset_name: str, cfg: dict, fnames: list, comm: MPI.Intracomm) -> T
         minkasi.tods.processing.downsample_tod(dat)
         minkasi.tods.processing.truncate_tod(dat)
         tod = minkasi.tods.Tod(dat)
-
-        tods += [from_minkasi_tod(deepcopy(tod))]
+        tods += [Group([from_minkasi_tod(deepcopy(tod))])]
     todvec = TODVec(tods, comm)
-
     return todvec
 
 
@@ -78,7 +76,6 @@ def get_info(dset_name: str, cfg: dict, todvec: TODVec) -> dict:
     noise_class = eval(str(cfg["datasets"][dset_name]["minkasi_noise"]["class"]))
     noise_args = tuple(eval(str(cfg["datasets"][dset_name]["minkasi_noise"]["args"])))
     noise_kwargs = eval(str(cfg["datasets"][dset_name]["minkasi_noise"]["kwargs"]))
-
     # make a template map with desired pixel size an limits that cover the data
     # todvec.lims is MPI-aware and will return global limits, not just
     # the ones from private TODs
@@ -86,9 +83,7 @@ def get_info(dset_name: str, cfg: dict, todvec: TODVec) -> dict:
     lims = [np.float64(lim) for lim in np.array(lims)]
     pixsize = cfg.get("pix_size", 2.0 / wu.rad_to_arcsec)
     skymap = minkasi.maps.SkyMap(lims, pixsize)
-
     prefactor = eval(str(cfg["datasets"][dset_name]["prefactor"]))
-
     return {
         "mode": "tod",
         "objective": chisq_objective,
@@ -115,7 +110,6 @@ def make_metadata(dset_name: str, cfg: dict, info: dict) -> tuple[MetaData, ...]
         eval(str(cfg["datasets"][dset_name]["beam"]["amp2"])),
         max_npix=2 * int(r_map / dr),
     )
-
     return (
         BeamConvAndPrefac(
             beam, info["prefactor"], exclude=tuple(info["point_sources"])
@@ -136,7 +130,6 @@ def preproc(dset: DataSet, cfg: dict, metamodel: MetaModel):
         thresh = 20  # TODO: dynamically set threshold
     if not cfg.get("noise_map", False):
         return
-
     print_once("Making noise map")
     noise_vec = to_minkasi(dset.datavec, False)  # We always take a mem hit here...
     noise_skymap = minkasi.maps.SkyMap(lims, pixsize)
@@ -155,13 +148,11 @@ def preproc(dset: DataSet, cfg: dict, metamodel: MetaModel):
         thresh=thresh,
         return_maps=True,
     )
-
     if noise_mapset is None:
         raise ValueError("Noise mapset is none?")
     nmap = noise_mapset.maps[0].map
     kernel = Gaussian2DKernel(int(10 / (pixsize * wu.rad_to_arcsec)))
     nmap = convolve(nmap, kernel)
-
     flags = wu.get_radial_mask(nmap, pixsize * wu.rad_to_arcsec, 60.0)
     print_once(
         "Noise in central 1 arcmin is {:.2f}uK".format(np.std(nmap[flags]) * 1e6)
@@ -202,17 +193,24 @@ def postproc(dset: DataSet, cfg: dict, metamodel: MetaModel):
         if cfg["mem_starved"]:
             todvec = from_minkasi(todvec_minkasi, dset.datavec.comm)
         else:
-            for tod, tod_minkasi in zip(todvec, todvec_minkasi.tods):
+            # Recompute each group's noise from the corresponding residual TODs
+            # Minkasi's flattened TOD order matches TODVec.iter_tods()
+            residuals = []
+            for tod, tod_minkasi in zip(todvec.iter_tods(), todvec_minkasi.tods):
                 mat = 0 * tod_minkasi.info["dat_calib"].copy()
                 for m in mapset.maps:
                     m.map2tod(tod_minkasi, mat)
                 mat -= np.mean(mat, axis=-1)[..., None]  # Avoid overflow
-                tod.recompute_noise(
-                    data=tod.data - jnp.array(mat),
+                residuals.append(tod.data - jnp.array(mat))
+            offset = 0
+            for group in todvec:
+                group_data = tuple(residuals[offset : offset + len(group)])
+                offset += len(group)
+                group.recompute_noise(
+                    group_data,
                     *dset.noise_args,
                     **dset.noise_kwargs,
                 )
-
         if thresh:
             # If masking, remake the signal map with the mask applied.
             mm.make_maps(
@@ -226,7 +224,6 @@ def postproc(dset: DataSet, cfg: dict, metamodel: MetaModel):
                 cfg["datasets"][dset.name]["dograd"],
                 thresh=thresh,
             )
-
         if cfg.get("ntods_map", False):
             if minkasi.nproc > 1:
                 print(
@@ -234,9 +231,10 @@ def postproc(dset: DataSet, cfg: dict, metamodel: MetaModel):
                 )
             step = int(cfg.get("ntods_map", 1))
             todvec_copy = dset.datavec.copy(deep=True)
-            for i in range(int(np.ceil(len(todvec_minkasi.tods) / step))):
-                cur_tods = todvec_copy.tods[i * step : (i + 1) * step]
-                cur_vec = TODVec(cur_tods, todvec_copy.comm)
+            flat_tods = list(todvec_copy.iter_tods())
+            for i in range(int(np.ceil(len(flat_tods) / step))):
+                cur_tods = flat_tods[i * step : (i + 1) * step]
+                cur_vec = TODVec([Group([tod]) for tod in cur_tods], todvec_copy.comm)
                 cur_vec = to_minkasi(cur_vec, cfg["mem_starved"])
                 mm.make_maps(
                     cur_vec,
@@ -253,9 +251,7 @@ def postproc(dset: DataSet, cfg: dict, metamodel: MetaModel):
                 del cur_vec
             print("DONE INDV TODS")
             del todvec_copy
-
         del todvec_minkasi
-
     else:
         print_once(
             "Not making signal map, this means that your starting noise may be more off"
@@ -282,7 +278,6 @@ def postfit(dset: DataSet, cfg: dict, metamodel: MetaModel):
             )
         dataset_ind = metamodel.get_dataset_ind(dset.name)
         todvec_minkasi = to_minkasi(dset.datavec, False)
-
         # Make signal res map
         for i, tod in enumerate(todvec_minkasi.tods):
             pred = metamodel.model_proj(dataset_ind, i)
@@ -292,7 +287,6 @@ def postfit(dset: DataSet, cfg: dict, metamodel: MetaModel):
                 *minkasi_noise_args,
                 **minkasi_noise_kwargs,
             )
-
         print_once("Making signal map with residual noise")
         mm.make_maps(
             todvec_minkasi,
@@ -305,7 +299,6 @@ def postfit(dset: DataSet, cfg: dict, metamodel: MetaModel):
             cfg["datasets"][dset.name]["dograd"],
             thresh=thresh,
         )
-
         # Make residual maps
         for i, tod in enumerate(todvec_minkasi.tods):
             pred = metamodel.model_proj(dataset_ind, i)
@@ -325,7 +318,6 @@ def postfit(dset: DataSet, cfg: dict, metamodel: MetaModel):
             cfg["datasets"][dset.name]["dograd"],
             thresh=thresh,
         )
-
     # Make Model maps
     if cfg.get("model_map", False):
         print_once("Making model map")
@@ -373,7 +365,6 @@ def resampled_wcs(
     """
     A grid with pixels of another size covering a map's footprint (plus a margin), with the same projection and
     reference point.
-
     Parameters
     ----------
     wcs : WCS
@@ -384,7 +375,6 @@ def resampled_wcs(
         Pixel size of the new grid, arcsec.
     margin : int, default: 4
         Extra pixels of the new grid on each side.
-
     Returns
     -------
     new : WCS
@@ -413,7 +403,6 @@ def model_on_skymap(
     skymap, without any mapmaking filtering ("truth" map). The beam is sampled at the fit grid's pixel size
     (coords.dr), so if the skymap's pixels differ from `dr` the model is evaluated on a dr grid covering the skymap
     and interpolated onto its pixels (cubic spline; the beamed model is smooth on the scale of dr).
-
     Parameters
     ----------
     metamodel : MetaModel
@@ -424,7 +413,6 @@ def model_on_skymap(
         Map whose WCS and shape to use.
     dr : float | None, default: None
         The fit grid's pixel size (coords.dr) in arcsec. None: the skymap's pixels are taken to be that size.
-
     Returns
     -------
     np.ndarray
