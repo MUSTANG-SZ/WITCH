@@ -15,9 +15,9 @@ from mpi4py import MPI
 from witch.cfg_loader import _add_offset_models, _offset_noise_kwargs
 from witch.containers import MetaModel, Parameter, Structure
 from witch.dataset import DataSetData
+from witch.external.act_map import funcs as af
 from witch.fitter import _fit_names
 from witch.noise import NoiseCMBMap
-from witch.external.act_map import funcs as af
 from witch.objective import chisq_objective
 from witch.utils import NullComm
 
