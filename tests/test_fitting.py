@@ -11,14 +11,19 @@ from witch.utils import NullComm
 
 
 class _DataVec:
+    """
+    Stand-in for a `TODVec`: `tods` holds groups (here lists of one value each),
+    iterating gives the groups and `iter_data` the values in them.
+    """
+
     def __init__(self, tods):
-        self.tods = list(tods)
+        self.tods = [t if isinstance(t, list) else [t] for t in tods]
 
     def __iter__(self):
         return iter(self.tods)
 
     def iter_data(self):
-        return iter(self.tods)
+        return (tod for group in self.tods for tod in group)
 
     def copy(self):
         return _DataVec(self.tods)
