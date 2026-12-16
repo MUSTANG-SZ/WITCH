@@ -1,129 +1,79 @@
-from functools import partial
-
 import jax
 import jax.numpy as jnp
 import numpy as np
 from jax.typing import ArrayLike
-from scipy.optimize import curve_fit
 
 
 @jax.jit
-def power(x: float, rbin: float, cur_amp: float, cur_pow: float, c: float):
+def broken_power(r: jax.Array, rbins: jax.Array, logp: jax.Array) -> jax.Array:
     """
-    Function which returns the powerlaw, given the bin-edge constraints. Exists to be partialed.
+    Profile that is a power law between neighbouring nodes, evaluated at r.
+    `logp[i]` is log10 of the profile at the node radius `rbins[i]`. Between two nodes the
+    profile is the power law through both, inside the first node it continues the first
+    power law inwards and beyond the last node the last one outwards. This makes it positive
+    and continuous, with one parameter per node and no free exponents.
+    It only goes to 0 at large radii if the last power law falls, it is NaN otherwise, so a
+    fit or sampler rejects any step to a profile that doesn't decay.
 
-    Parameters:
-    -----------
-    x : float
-        Dummy variable to be partialed over
-    rbin : float
-        Edge of bin for powerlaw
-    cur_amp : float
-        Amplitude of power law
-    cur_pow : float
-        Power of power law
-    c : float
-        Constant offset
+    Parameters
+    ----------
+    r : jax.Array
+        Radii at which to compute the profile, any shape.
+    rbins : jax.Array
+        Radii of the nodes, at least two, all > 0 and increasing.
+    logp : jax.Array
+        log10 of the profile at the nodes.
 
     Returns
     -------
-    tmp : float
-        Powerlaw evaluated at x
+    profile : jax.Array
+        The profile evaluated at `r`, same shape as `r`.
     """
-    tmp = cur_amp * (x**cur_pow - rbin**cur_pow) + c
-    return tmp
-
-
-@jax.jit
-def broken_power(
-    rs: jax.Array,
-    condlist: tuple,
-    rbins: jax.Array,
-    amps: jax.Array,
-    pows: jax.Array,
-    c: float,
-) -> jax.Array:
-    """
-    Function which returns a broken powerlaw evaluated at rs.
-
-    Parameters:
-    -----------
-    rs : jax.Array
-        Array of rs at which to compute pl.
-    condlist : tuple
-        tuple which enocdes which rs are evaluated by which parametric function
-    rbins : jax.Array
-        Array of bin edges for power laws
-    amps : jax.Array
-        Amplitudes of power laws
-    pows : jax.Array                                                                                                                                                                                                                                                                            Exponents of power laws
-    c : float
-        Constant offset for powerlaws
-    """
-    cur_c = c  # TODO: necessary?
-    funclist = []
-    for i in range(len(condlist) - 1, -1, -1):
-        funclist.append(
-            partial(power, rbin=rbins[i + 1], cur_amp=amps[i], cur_pow=pows[i], c=cur_c)
-        )
-        cur_c += amps[i] * (rbins[i] ** pows[i] - rbins[i + 1] ** pows[i])
-    return jnp.piecewise(rs, condlist, funclist)
+    lr = jnp.log10(rbins)
+    slopes = jnp.diff(logp) / jnp.diff(lr)
+    # Segment k holds the radii with k nodes at or below them, the first and last segments
+    # continue the power laws next to them
+    slopes = jnp.concatenate([slopes[:1], slopes, slopes[-1:]])
+    seg = jnp.searchsorted(rbins, r, side="right")
+    node = jnp.clip(seg - 1, 0, rbins.shape[0] - 1)
+    # log10(0) is -inf, a radius of exactly 0 is treated as a tiny one
+    lr_r = jnp.log10(jnp.maximum(r, 1e-6 * rbins[0]))
+    profile = 10.0 ** (logp[node] + slopes[seg] * (lr_r - lr[node]))
+    return jnp.where(slopes[-1] < 0, profile, jnp.nan)
 
 
 def profile_to_broken_power(
-    rs: ArrayLike, ys: ArrayLike, condlist: list[jax.Array], rbins: ArrayLike
-) -> tuple[jax.Array, jax.Array, float]:
+    rs: ArrayLike, ys: ArrayLike, rbins: ArrayLike
+) -> np.ndarray:
     """
-    Estimates a non-parametric broken power profile from a generic profile.
-    Note this is an estimation only; in partciular since we fit piece-wise
-    the c's get messed up. This broken powerlaw should then be fit to the
-    data.
+    The `logp` of a `broken_power` profile that goes through a sampled profile at its nodes,
+    interpolating the samples linearly in log-log.
+    This is an estimate to start a fit from.
 
     Parameters
     ----------
     rs : ArrayLike
-        Array of radius values for the profile
+        Radii of the profile samples, all > 0 and increasing.
     ys : ArrayLike
-        Profile y values
-    condlist : list[ArrayLike]
-        List which defines which powerlaws map to which radii. See broken_power
+        Profile values at `rs`, > 0 around the nodes.
     rbins : ArrayLike
-        Array of bin edges defining the broken powerlaws
+        Radii of the nodes, within the range of `rs`.
 
     Returns
     -------
-    amps : jnp.array
-        Best fit amps for the powerlaws
-    pows : jnp.array
-        Best fit powers for the powerlaws
-    c : float
-        Best fit c for only the outermost powerlaw
+    logp : np.ndarray
+        log10 of the profile at the nodes.
+
+    Raises
+    ------
+    ValueError
+        If the profile is not positive around a node or a node is outside the samples.
     """
-    rs = jnp.array([x if x != 0 else 1e-1 for x in rs])  # Dont blow up
-
-    rbins = jnp.array(
-        [x if x != 0 else jnp.amin(rs) for x in rbins]
-    )  # Dont blow up 2.0
-
-    amps = jnp.zeros(len(condlist))
-    pows = jnp.zeros(len(condlist))
-
-    for i in range(len(condlist)):
-        xdata = rs[condlist[i]]
-        ydata = ys[condlist[i]]
-        if i == len(condlist) - 1:
-            popt, pcov = curve_fit(power, xdata, ydata, method="trf")
-        else:
-            popt, pcov = curve_fit(
-                power,
-                xdata,
-                ydata,
-                method="trf",
-                p0=[rbins[::-1][i], np.amax(ydata) * 1e5, -2, 0.0],
-            )
-        if i == 0:
-            c = popt[3]
-        amps = amps.at[i].set(popt[1])
-        pows = pows.at[i].set(popt[2])
-
-    return amps[::-1], pows[::-1], c
+    rs, ys, rbins = (np.asarray(a, dtype=float) for a in (rs, ys, rbins))
+    if np.any(rbins < rs[0]) or np.any(rbins > rs[-1]):
+        raise ValueError(f"Nodes {rbins} outside of the samples [{rs[0]}, {rs[-1]}]")
+    near = np.clip(np.searchsorted(rs, rbins), 1, len(rs) - 1)
+    if np.any(ys[near] <= 0) or np.any(ys[near - 1] <= 0):
+        raise ValueError("The profile has to be positive around every node")
+    pos = ys > 0
+    return np.interp(np.log10(rbins), np.log10(rs[pos]), np.log10(ys[pos]))

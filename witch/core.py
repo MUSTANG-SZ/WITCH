@@ -3,6 +3,7 @@ Core module for generating models and their gradients.
 """
 
 import inspect
+from collections.abc import Callable, Sequence
 
 import jax
 import jax.numpy as jnp
@@ -15,7 +16,7 @@ else:
 
 import numpy as np
 
-from .grid import transform_grid
+from .grid import Grid, transform_grid
 from .structure import STRUCT_FUNCS, STRUCT_N_NONPARA, STRUCT_N_PAR, STRUCT_STAGE
 
 ORDER = (
@@ -81,43 +82,42 @@ def _stage_m1(
     start: int,
     pressure: jax.Array,
     run: bool = True,
-) -> tuple[jax.Array, int]:
+    los: tuple[float, jax.Array] | None = None,
+) -> tuple[jax.Array, int, jax.Array | None]:
+    # Parameters of a non-parametric structure are its `STRUCT_N_NONPARA` arrays of
+    # `n_rbins` elements followed by its scalar parameters.
+    # If los is given as (dz, ip) spherical structures are integrated with
+    # `_los_spherical` and added to ip instead of the 3D pressure
+    ip = None if los is None else los[1]
     for i, (n_struct, struct) in enumerate(zip(n_structs, ORDER)):
         if STRUCT_STAGE[struct] != -1:
             continue
         if not n_struct:
             continue
-        delta = n_struct * (
-            n_rbins[i] * STRUCT_N_NONPARA[struct]
-            + STRUCT_N_PAR[struct]
-            - STRUCT_N_NONPARA[struct]
+        n_arr = STRUCT_N_NONPARA[struct]
+        n_each = n_rbins[i] * n_arr + STRUCT_N_PAR[struct] - n_arr
+        struct_pars = params[start : start + n_struct * n_each].reshape(
+            (n_struct, n_each)
         )
-        struct_pars = params[start : start + delta].reshape(
-            (n_struct, int(delta / n_struct))
-        )
-        start += delta
+        start += n_struct * n_each
         if not run:
             continue
         for j in range(n_struct):
-            cur_struct_pars = struct_pars[j]
-            nonpara_struct_pars = cur_struct_pars[
-                : n_rbins[i] * STRUCT_N_NONPARA[struct]
-            ].reshape((STRUCT_N_NONPARA[struct], n_rbins[i]))
-            cur_struct_pars = cur_struct_pars[n_rbins[i] * STRUCT_N_NONPARA[struct] :]
-            cur_pars = [
-                nonpara_struct_pars[k] for k in range(STRUCT_N_NONPARA[struct])
-            ] + [
-                cur_struct_pars[k]
-                for k in range(STRUCT_N_PAR[struct] - STRUCT_N_NONPARA[struct])
-            ]
-            pressure = jnp.add(pressure, STRUCT_FUNCS[struct](*cur_pars, xyz))
-    return pressure, int(start)
+            arrs = list(struct_pars[j, : n_rbins[i] * n_arr].reshape((n_arr, -1)))
+            scalars = list(struct_pars[j, n_rbins[i] * n_arr :])
+            func = STRUCT_FUNCS[struct]
+            if los is not None and struct in SPHERICAL:
+                ip = jnp.add(ip, _los_spherical(func, arrs, scalars, xyz, los[0]))
+            else:
+                pressure = jnp.add(pressure, func(*arrs, *scalars, xyz))
+    return pressure, int(start), ip
 
 
-# Spherical stage 0 structures. All take (dx, dy, dz, ...) as their first parameters.
+# Spherical structures. Their first scalar parameters are (dx, dy, dz, ...),
+# after the `STRUCT_N_NONPARA` arrays for non-parametric structures.
 # When there is no stage 1 (which needs the full 3D pressure), the LOS integral of
 # these only depends on the projected radius so it can be tabulated in 1D.
-SPHERICAL = ("sph_isobeta", "gnfw", "gnfw_rs", "a10")
+SPHERICAL = ("nonpara_power", "sph_isobeta", "gnfw", "gnfw_rs", "a10")
 FAST_LOS = True  # Set False to always integrate on the full 3D grid
 N_LOS_TABLE = 4096  # Number of radial nodes in the 1D LOS integral table
 
@@ -153,9 +153,10 @@ def _catmull_rom(table: jax.Array, t: jax.Array) -> jax.Array:
 
 
 def _los_spherical(
-    struct: str,
-    pars: jax.Array,
-    xyz: tuple[jax.Array, jax.Array, jax.Array, float, float],
+    func: Callable[..., jax.Array],
+    arrs: Sequence[jax.Array],
+    pars: jax.Array | Sequence[jax.Array],
+    xyz: Grid,
     dz: float,
 ) -> jax.Array:
     """
@@ -166,11 +167,14 @@ def _los_spherical(
 
     Parameters
     ----------
-    struct : str
-        Name of the spherical structure, must be in `SPHERICAL`.
-    pars : jax.Array
-        Parameters of the structure, in the order of the structure function.
-    xyz : tuple[jax.Array, jax.Array, jax.Array, float, float]
+    func : Callable[..., jax.Array]
+        The structure function, called as `func(*arrs, *pars, xyz)`.
+    arrs : Sequence[jax.Array]
+        Array parameters that come before `pars`, i.e. the bins of a non-parametric
+        structure. Empty for parametric structures.
+    pars : jax.Array | Sequence[jax.Array]
+        Scalar parameters of the structure, starting with `(dx, dy, ...)`.
+    xyz : Grid
         Grid to compute model on.
         See `containers.Model.xyz` for details.
     dz : float
@@ -187,7 +191,7 @@ def _los_spherical(
     radii = jnp.linspace(0.0, rmax, N_LOS_TABLE)
     xyz_t = (radii[:, None, None], jnp.zeros((1, 1, 1)), xyz[2], 0.0, 0.0)
     pars_t = [0.0, 0.0] + [pars[k] for k in range(2, len(pars))]
-    table = trapz(STRUCT_FUNCS[struct](*pars_t, xyz_t), dx=dz, axis=-1)[:, 0]
+    table = trapz(func(*arrs, *pars_t, xyz_t), dx=dz, axis=-1)[:, 0]
     return _catmull_rom(table, rad / rmax * (N_LOS_TABLE - 1))
 
 
@@ -217,7 +221,12 @@ def _stage_0(
             continue
         for i in range(n_struct):
             if los is not None and struct in SPHERICAL:
-                ip = jnp.add(ip, _los_spherical(struct, struct_pars[i], xyz, los[0]))
+                ip = jnp.add(
+                    ip,
+                    _los_spherical(
+                        STRUCT_FUNCS[struct], (), struct_pars[i], xyz, los[0]
+                    ),
+                )
             else:
                 pressure = jnp.add(pressure, STRUCT_FUNCS[struct](*struct_pars[i], xyz))
     return pressure, int(start), ip
@@ -307,7 +316,9 @@ def model3D(
     start = 0
 
     # Stage -1, non para
-    pressure, start = _stage_m1(xyz, n_structs, n_rbins, params, start, pressure, True)
+    pressure, start, _ = _stage_m1(
+        xyz, n_structs, n_rbins, params, start, pressure, True
+    )
 
     # Stage 0, add to the 3d grid
     pressure, start, _ = _stage_0(xyz, n_structs, params, start, pressure, True)
@@ -394,18 +405,25 @@ def model(
     pressure = jnp.zeros((xyz[0].shape[0], xyz[1].shape[1], xyz[2].shape[2]))
     start = 0
 
-    # Stage -1, non para
-    pressure, start = _stage_m1(
-        xyz, n_structs, n_rbins, params, start, pressure, to_run[0]
-    )
-
-    # Stage 1 needs the full 3D pressure, if there is none spherical stage 0
+    # Stage 1 needs the full 3D pressure, if there is none spherical stage -1 and 0
     # structures can use the 1D LOS table instead
     has_stage_1 = any(
         n and STRUCT_STAGE[struct] == 1 for n, struct in zip(n_structs, ORDER)
     )
     fast_los = FAST_LOS and not has_stage_1
     ip_los = jnp.zeros(pressure.shape[:2]) if fast_los else None
+
+    # Stage -1, non para
+    pressure, start, ip_los = _stage_m1(
+        xyz,
+        n_structs,
+        n_rbins,
+        params,
+        start,
+        pressure,
+        to_run[0],
+        (dz, ip_los) if fast_los else None,
+    )
 
     # Stage 0, add to the 3d grid
     pressure, start, ip_los = _stage_0(

@@ -29,7 +29,7 @@ from .containers import MetaModel, Model_xfer
 from .containers.metamodel import _compute_metadata_map, _compute_par_map_and_pars
 from .fitting import run_lmfit, run_mcmc
 from .metropolis_hastings import run_mh
-from .nonparametric import para_to_non_para
+from .nonparametric import para_to_non_para, reset_rounds
 from .objective import joint_objective
 
 comm = MPI.COMM_WORLD.Clone()
@@ -356,6 +356,34 @@ def process_maps(cfg, dataset, metamodel, sim_noise_kwargs=None):
     return mapset
 
 
+def _fit_names(metamodel: MetaModel) -> list[str]:
+    """
+    Names of the parameters that are ever fit, in the order of `metamodel.parameters`.
+    Array parameters (e.g. the bins of a nonparametric structure) are named once without
+    their element index, so the names stay short enough for a path.
+    Tied parameters take the name from the last model, like `MetaModel.par_names`.
+
+    Parameters
+    ----------
+    metamodel : MetaModel
+        The metamodel.
+
+    Returns
+    -------
+    names : list[str]
+        The names of the fit parameters.
+    """
+    names = {}
+    for model, par_map in zip(metamodel.models, metamodel.parameter_map):
+        idx = iter(par_map)
+        for struct in model.structures:
+            for par in struct.parameters:
+                for k in range(len(par.val)):
+                    names[next(idx)] = None if k else par.name
+    fit = np.array(metamodel.to_fit_ever)
+    return [names[i] for i in sorted(names) if fit[i] and names[i] is not None]
+
+
 def get_outdir(cfg, metamodel, nonpara=False):
     outroot = cfg["paths"]["outroot"]
     if not os.path.isabs(outroot):
@@ -383,18 +411,7 @@ def get_outdir(cfg, metamodel, nonpara=False):
 
     if metamodel is not None:
         if cfg["fit"]:
-            outdir = os.path.join(
-                outdir,
-                "-".join(
-                    [
-                        name
-                        for name, to_fit in zip(
-                            metamodel.par_names, metamodel.to_fit_ever
-                        )
-                        if to_fit
-                    ]
-                ),
-            )
+            outdir = os.path.join(outdir, "-".join(_fit_names(metamodel)))
         else:
             outdir = os.path.join(outdir, "not_fit")
     if cfg["sim"] and metamodel is not None:
@@ -934,8 +951,11 @@ def fit_loop(metamodel, cfg, comm, nonpara=False):
     comm.barrier()
 
     if cfg["sim"]:
-        # Remove structs we deliberately want to leave out of model
-        metamodel = metamodel.remove_structs(cfg)
+        # Remove structs we deliberately want to leave out of model.
+        # This rebuilds the metamodel from the config, so not for the nonparametric one,
+        # which is made from the fitted metamodel that already has them removed.
+        if not nonpara:
+            metamodel = metamodel.remove_structs(cfg)
         params = jnp.array(metamodel.parameters)
         par_offset = cfg.get("par_offset", 1.1)
         params = params.at[metamodel.to_fit_ever].multiply(
@@ -1081,9 +1101,8 @@ def load_config(start_cfg, cfg_path):
 def _postfit(datasets: list, metamodel: MetaModel, cfg: dict, outdir: str):
     """
     Post-fit products: sync the datasets with the fitted metamodel, make the joint (multi-dataset) maps if the
-    config has a joint_map block, then run each dataset's own postfit. The joint maps go first because some
-    per-dataset postfits (act_map) overwrite their data with the residual and the model. Collective: every rank
-    of `comm` must call this.
+    config has a joint_map block, then run each dataset's own postfit. Collective: every rank of `comm` must
+    call this.
 
     Parameters
     ----------
@@ -1108,6 +1127,62 @@ def _postfit(datasets: list, metamodel: MetaModel, cfg: dict, outdir: str):
     metamodel.datasets = tuple(dataset.data for dataset in datasets)
 
 
+def _to_nonpara(metamodel: MetaModel, cfg: dict) -> MetaModel:
+    """
+    Convert the structures of a fitted metamodel listed in each model's `nonpara.to_copy`
+    config to a non-parametric structure, see `nonparametric.para_to_non_para`.
+    All models are set up for `nonpara.n_rounds` rounds (default: the rounds of `metamodel`),
+    see `nonparametric.reset_rounds`.
+
+    Parameters
+    ----------
+    metamodel : MetaModel
+        The fitted parametric metamodel.
+    cfg : dict
+        The config.
+        Parameter map entries of replaced structures are removed from it.
+
+    Returns
+    -------
+    nonparametamodel : MetaModel
+        A new metamodel with the non-parametric models and the datasets of `metamodel`.
+    """
+    n_rounds = cfg["nonpara"].get("n_rounds", None) or int(metamodel.n_rounds)
+    mm_cfg = cfg.get("metamodel", {})
+    models = []
+    for model in metamodel.models:
+        mcfg = cfg[model.name].get("nonpara", {})
+        if len(mcfg.get("to_copy", [])):
+            model = para_to_non_para(
+                model,
+                n_rounds,
+                mcfg["to_copy"],
+                mcfg.get("rmax", 180.0),
+                mcfg.get("struct_num", 0),
+                mcfg.get("sig_params", ["amp", "P0"]),
+                mcfg.get("default", (0, 10, 20, 30, 50, 80, 120, 180)),
+                mm_cfg,
+                mcfg.get("width", 20.0),
+                mcfg.get("rbins", None),
+            )
+        models += [reset_rounds(model, n_rounds)]
+    models = tuple(models)
+    par_map, pars, errs, cov = _compute_par_map_and_pars(mm_cfg, models)
+    # Not a copy of metamodel, that would keep its cached parameter names, priors, rounds, etc.
+    return MetaModel(
+        metamodel.global_comm,
+        models,
+        metamodel.datasets,
+        par_map,
+        metamodel.model_map,
+        _compute_metadata_map(models, metamodel.datasets),
+        pars,
+        errs,
+        cov,
+        metamodel.chisq,
+    )
+
+
 def main():
     parser = _make_parser()
     args = parser.parse_args()
@@ -1129,44 +1204,7 @@ def main():
         _postfit(datasets, metamodel, cfg, outdir)
         if "nonpara" in cfg and cfg["nonpara"]["convert"]:
             print_once("Setting up nonparametric model")
-            n_rounds = cfg["nonpara"].get("n_rounds", None)
-            nonpara_models = []
-            mm_cfg = cfg.get("metamodel", {})
-            for model in metamodel.models:
-                mnonpara = cfg[model.name].get("nonpara", {})
-                to_copy = mnonpara.get("to_copy", [])
-                if len(to_copy) == 0:
-                    nonpara_models += [copy(model)]
-                    continue
-                rmax = mnonpara.get("rmax", 180.0)
-                struct_num = mnonpara.get("struct_num", 0)
-                sig_params = mnonpara.get("sig_params", ["amp", "P0"])
-                default = mnonpara.get("default", (0, 10, 20, 30, 50, 80, 120, 180))
-                nonpara_model = para_to_non_para(
-                    model,
-                    n_rounds,
-                    to_copy,
-                    rmax,
-                    struct_num,
-                    sig_params,
-                    default,
-                    mm_cfg,
-                )
-                nonpara_models += [nonpara_model]
-            nonpara_models = tuple(nonpara_models)
-            par_map, pars, errs, cov = _compute_par_map_and_pars(mm_cfg, nonpara_models)
-            metadata_map = _compute_metadata_map(nonpara_models, metamodel.datasets)
-            nonparametamodel = copy(metamodel)
-            nonparametamodel.models = nonpara_models
-            nonparametamodel.parameter_map = par_map
-            nonparametamodel.parameters = pars
-            nonparametamodel.errs = errs
-            nonparametamodel.cov = cov
-            nonparametamodel.metadata_map = metadata_map
-            nonparametamodel = nonparametamodel.update(
-                pars=pars, errs=errs, cov=nonparametamodel.cov, chisq=metamodel.chisq
-            )
-
+            nonparametamodel = _to_nonpara(metamodel, cfg)
             outdir = get_outdir(cfg, nonparametamodel)
             cfg["outdir"] = outdir
             for dataset in datasets:

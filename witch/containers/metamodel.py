@@ -383,11 +383,12 @@ class MetaModel:
         self.errs = errs
         self.cov = cov
         self.chisq = chisq
+        # Each model gets its own block of the covariance
         self.models = tuple(
             deepcopy(model).update(
                 pars[jnp.array(par_map)],
                 errs[jnp.array(par_map)],
-                cov[jnp.array(par_map)],
+                cov[jnp.ix_(jnp.array(par_map), jnp.array(par_map))],
                 chisq,
             )
             for model, par_map in zip(self.models, self.parameter_map)
