@@ -77,9 +77,10 @@ def test_cmb_sample_properties() -> None:
 
     shape = (12, 12)
     ivar = jnp.full(shape, 0.0053).at[0, :].set(0.0)
-    noise = np.asarray(
-        NoiseCMBMap.sample(jax.random.key(1), jnp.zeros(shape), ivar, 0.5 / 60)
+    (noise,) = NoiseCMBMap.sample(
+        jax.random.key(1), (jnp.zeros(shape),), (ivar,), (0.5 / 60,)
     )
+    noise = np.asarray(noise)
     assert noise.shape == shape
     assert np.all(noise[0] == 0)
     assert abs(np.sum(noise * np.asarray(ivar)) / np.sum(ivar)) < 1e-3
