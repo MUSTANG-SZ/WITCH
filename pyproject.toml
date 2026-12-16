@@ -40,7 +40,7 @@ where = ["."]
 include = ["witch"]
 
 [tool.setuptools.package-data]
-witch = ["data/*.npz"]
+witch = ["data/*.npz", "data/passbands/*.npy"]
 
 [tool.commitizen]
 name = "cz_conventional_commits"
