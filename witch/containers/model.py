@@ -4,6 +4,7 @@ Data classes for describing models in a structured way.
 
 from copy import deepcopy
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from functools import cached_property
 from importlib import import_module
 from typing import Self
@@ -252,6 +253,47 @@ class Model:
             for parameter in structure.parameters:
                 pars = jnp.append(pars, parameter.val.ravel())
         return jnp.array(pars)
+
+    @cached_property
+    def offsets(self) -> tuple[tuple[int, tuple[str, ...] | None], ...]:
+        """
+        The `offset` structures of the model.
+        Note that this is cached.
+
+        Returns
+        -------
+        offsets : tuple[tuple[int, tuple[str, ...] | None], ...]
+            For each `offset` structure the index of its value in `pars`
+            and the patterns of the data it applies to (`Structure.maps`).
+        """
+        offsets, start = [], 0
+        for structure in self.structures:
+            if structure.structure == "offset":
+                offsets.append((start, structure.maps))
+            start += sum(int(np.size(par.val)) for par in structure.parameters)
+        return tuple(offsets)
+
+    def offset_index(self, name: str) -> list[int]:
+        """
+        Indices in `pars` of the offsets that apply to the data called `name`.
+
+        Parameters
+        ----------
+        name : str
+            Name of a data item, e.g. a map, empty for data without a name (e.g. TODs).
+
+        Returns
+        -------
+        offset_index : list[int]
+            The indices, empty if no offset applies.
+        """
+        if not self.offsets:
+            return []
+        return [
+            i
+            for i, maps in self.offsets
+            if maps is None or any(fnmatchcase(name, m) for m in maps)
+        ]
 
     @cached_property
     def par_names(self) -> list[str]:
@@ -656,6 +698,7 @@ class Model:
                     structure["structure"],
                     parameters,
                     n_rbins=n_rbins,
+                    maps=structure.get("maps", None),
                 )
             )
 

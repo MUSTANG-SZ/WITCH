@@ -274,6 +274,8 @@ class MetaModel:
         model_proj : jax.Array
             The metamodel projected into an array that matches the shape of
             `self.datasets[dataset_ind].datavec[datavec_ind]`.
+            Includes the `offset` structures that apply to this data, which are
+            added to every sample after the metadata.
         """
         dset = self.datasets[dataset_ind]
         m_map = self.model_map[dataset_ind]
@@ -291,6 +293,8 @@ class MetaModel:
             _proj = _project(ip, x, y, model.xyz)
             for md_idx in md:
                 _proj = dset.metadata[md_idx].apply_proj(_proj)
+            for k in model.offset_index(getattr(data, "name", "")):
+                _proj = _proj + model.pars[k]
             proj = proj.at[:].add(_proj)
         return proj
 
@@ -331,6 +335,10 @@ class MetaModel:
             for md_idx in md:
                 _proj_grad = dset.metadata[md_idx].apply_grad_proj(_proj_grad)
             proj_grad = proj_grad.at[par_map].add(_proj_grad)
+            # An offset is added to every sample, so its gradient is 1 everywhere
+            for k in model.offset_index(getattr(data, "name", "")):
+                if model.to_fit[k]:
+                    proj_grad = proj_grad.at[self.parameter_map[i][k]].add(1.0)
         return proj_grad
 
     def get_dataset_ind(self, dset_name: str) -> int:
@@ -383,11 +391,12 @@ class MetaModel:
         self.errs = errs
         self.cov = cov
         self.chisq = chisq
+        # Each model gets its own block of the covariance
         self.models = tuple(
             deepcopy(model).update(
                 pars[jnp.array(par_map)],
                 errs[jnp.array(par_map)],
-                cov[jnp.array(par_map)],
+                cov[jnp.ix_(jnp.array(par_map), jnp.array(par_map))],
                 chisq,
             )
             for model, par_map in zip(self.models, self.parameter_map)

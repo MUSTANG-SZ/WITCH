@@ -29,7 +29,7 @@ from .containers import MetaModel, Model_xfer
 from .containers.metamodel import _compute_metadata_map, _compute_par_map_and_pars
 from .fitting import run_lmfit, run_mcmc
 from .metropolis_hastings import run_mh
-from .nonparametric import para_to_non_para
+from .nonparametric import para_to_non_para, reset_rounds
 from .objective import joint_objective
 
 comm = MPI.COMM_WORLD.Clone()
@@ -356,6 +356,36 @@ def process_maps(cfg, dataset, metamodel, sim_noise_kwargs=None):
     return mapset
 
 
+def _fit_names(metamodel: MetaModel) -> list[str]:
+    """
+    Names of the parameters that are ever fit, in the order of `metamodel.parameters`.
+    Array parameters (e.g. the bins of a nonparametric structure) are named once without
+    their element index, so the names stay short enough for a path.
+    The offsets of all maps (`offset` structures) are named once.
+    Tied parameters take the name from the last model, like `MetaModel.par_names`.
+
+    Parameters
+    ----------
+    metamodel : MetaModel
+        The metamodel.
+
+    Returns
+    -------
+    names : list[str]
+        The names of the fit parameters.
+    """
+    names, offset = {}, False
+    for model, par_map in zip(metamodel.models, metamodel.parameter_map):
+        idx = iter(par_map)
+        for struct in model.structures:
+            for par in struct.parameters:
+                for k in range(len(par.val)):
+                    names[next(idx)] = None if k or offset else par.name
+                offset |= struct.structure == "offset"
+    fit = np.array(metamodel.to_fit_ever)
+    return [names[i] for i in sorted(names) if fit[i] and names[i] is not None]
+
+
 def get_outdir(cfg, metamodel, nonpara=False):
     outroot = cfg["paths"]["outroot"]
     if not os.path.isabs(outroot):
@@ -365,13 +395,14 @@ def get_outdir(cfg, metamodel, nonpara=False):
 
     name = ""
     if metamodel is not None:
+        # One offset per map would make the path very long, the model name says enough
+        names = [
+            "-".join(s.name for s in model.structures if s.structure != "offset")
+            for model in metamodel.models
+        ]
         name = "+".join(
-            [
-                model.name
-                + "_"
-                + "-".join([structure.name for structure in model.structures])
-                for model in metamodel.models
-            ]
+            f"{model.name}_{structs}" if structs else model.name
+            for model, structs in zip(metamodel.models, names)
         ) + ("_ns" * (not cfg["sub"]))
     # Keep fits to different data (e.g. M2 only vs M2+ACT) apart.
     # Use the config rather than metamodel.datasets, which only has this rank's datasets.
@@ -383,18 +414,7 @@ def get_outdir(cfg, metamodel, nonpara=False):
 
     if metamodel is not None:
         if cfg["fit"]:
-            outdir = os.path.join(
-                outdir,
-                "-".join(
-                    [
-                        name
-                        for name, to_fit in zip(
-                            metamodel.par_names, metamodel.to_fit_ever
-                        )
-                        if to_fit
-                    ]
-                ),
-            )
+            outdir = os.path.join(outdir, "-".join(_fit_names(metamodel)))
         else:
             outdir = os.path.join(outdir, "not_fit")
     if cfg["sim"] and metamodel is not None:
@@ -473,13 +493,33 @@ def _save_model(cfg, metamodel, desc_str, nonpara=False):
         yaml.dump(final, file, sort_keys=False)
 
 
-def _reestimate_noise(metamodel):
+def _reestimate_noise(
+    metamodel: MetaModel, signal: MetaModel | None = None
+) -> MetaModel:
+    """
+    Re-estimate the noise of every TOD or map from its residual, the data minus a model.
+    The point is to take the signal out of the data the noise is estimated from.
+
+    Parameters
+    ----------
+    metamodel : MetaModel
+        The metamodel whose datasets get the new noise models.
+    signal : MetaModel | None, default: None
+        The metamodel whose projection is subtracted, `metamodel` if None. It has to have
+        the same datasets, e.g. the parametric fit a non-parametric metamodel was made from.
+
+    Returns
+    -------
+    metamodel : MetaModel
+        `metamodel`, with the noise of its datasets updated in place.
+    """
+    signal = metamodel if signal is None else signal
     for i, dataset in enumerate(metamodel.datasets):
         j = 0
         for group in dataset.datavec:
             residuals = []
             for data in group:
-                pred = metamodel.model_proj(i, j)
+                pred = signal.model_proj(i, j)
                 residuals.append(data.data - pred)
                 j += 1
             args, kwargs = _group_noise_args(
@@ -556,6 +596,7 @@ def _run_fit(
     metamodel,
     r,
     nonpara=False,
+    noise_signal=None,
 ):
     metamodel.set_round(r)
     to_fit = np.array(metamodel.to_fit)
@@ -580,7 +621,9 @@ def _run_fit(
     print_once(metamodel)
     _save_model(cfg, metamodel, f"fit{r}", nonpara)
 
-    metamodel = _reestimate_noise(metamodel)
+    # With a fixed signal model (see fit_loop) the noise doesn't depend on this fit
+    if noise_signal is None:
+        metamodel = _reestimate_noise(metamodel)
     return metamodel, i, float(lmd)
 
 
@@ -604,7 +647,7 @@ def _mcmc_checkpoint_callback(
         print_once(f"[checkpoint] Saved MCMC checkpoint at step {step} -> {ckpt_path}")
 
 
-def _run_mcmc(cfg, metamodel, nonpara=False):
+def _run_mcmc(cfg, metamodel, nonpara=False, noise_signal=None):
     print_once("Running MCMC")
     # The noise was re-estimated after LM, see the comment in fit_loop
     jax.clear_caches()
@@ -700,7 +743,8 @@ def _run_mcmc(cfg, metamodel, nonpara=False):
         # samples are incomplete on non root procs
         del samples
 
-    metamodel = _reestimate_noise(metamodel)
+    if noise_signal is None:
+        metamodel = _reestimate_noise(metamodel)
     return metamodel
 
 
@@ -719,7 +763,7 @@ def _initial_noise(metamodel):
     return metamodel
 
 
-def aic_refit(cfg, metamodel, start, nonpara=False):
+def aic_refit(cfg, metamodel, start, nonpara=False, noise_signal=None):
     """
     Maximum likelihood under the initial noise model, for comparing models with the AIC.
 
@@ -741,6 +785,8 @@ def aic_refit(cfg, metamodel, start, nonpara=False):
         Description of the starting parameters, saved in `aic.yaml`.
     nonpara : bool, default: False
         If True the outputs get a `_nonpara` suffix.
+    noise_signal : MetaModel | None, default: None
+        The model the fit's noise is estimated with, see `fit_loop`.
 
     Returns
     -------
@@ -804,7 +850,7 @@ def aic_refit(cfg, metamodel, start, nonpara=False):
         )
 
     # Back to the fit's noise model for the rest of the pipeline
-    metamodel = _reestimate_noise(metamodel)
+    metamodel = _reestimate_noise(metamodel, noise_signal)
     jax.clear_caches()
     return metamodel
 
@@ -867,7 +913,33 @@ def _next_round(
     return nxt if nxt < len(masks) else None
 
 
-def fit_loop(metamodel, cfg, comm, nonpara=False):
+def fit_loop(metamodel, cfg, comm, nonpara=False, noise_signal=None):
+    """
+    Fit a metamodel: rounds of LM, then MCMC if configured, then the AIC refit.
+
+    Parameters
+    ----------
+    metamodel : MetaModel
+        The metamodel to fit.
+    cfg : dict
+        The config.
+    comm : MPI.Intracomm
+        Communicator of all tasks.
+    nonpara : bool, default: False
+        If True this is the non-parametric fit: checkpoints and outputs get a
+        `nonpara` suffix and sims don't move the starting parameters.
+    noise_signal : MetaModel | None, default: None
+        If None the noise is re-estimated from the residuals of `metamodel` after
+        every round. Otherwise the noise is estimated with this model's projection
+        subtracted and stays fixed, e.g. the converged parametric fit for the
+        non-parametric rounds: re-estimating from a flexible model's own residuals
+        lets the noise absorb its misfit, which drags weakly constrained parameters.
+
+    Returns
+    -------
+    metamodel : MetaModel
+        The fitted metamodel.
+    """
     if metamodel is None:
         raise ValueError("Can't fit without metamodel defined!")
     # ensure checkpoint directory exists
@@ -924,7 +996,7 @@ def fit_loop(metamodel, cfg, comm, nonpara=False):
         loaded_metamodel.model_map = metamodel.model_map
         loaded_metamodel.metadata_map = metamodel.metadata_map
         start_round = loaded_start_round
-        metamodel = _reestimate_noise(loaded_metamodel)
+        metamodel = _reestimate_noise(loaded_metamodel, noise_signal)
 
         print_once(f"[resume] Checkpoint OK. Resuming from round {start_round}")
     elif cfg.get("archive_old_outputs", True):
@@ -933,8 +1005,11 @@ def fit_loop(metamodel, cfg, comm, nonpara=False):
         _archive_old_outputs(cfg["outdir"])
     comm.barrier()
 
-    if cfg["sim"]:
-        # Remove structs we deliberately want to leave out of model
+    # The nonparametric metamodel is made from the fitted one, which already has the
+    # structs removed, and starts from that fit rather than from the injected values
+    if cfg["sim"] and not nonpara:
+        # Remove structs we deliberately want to leave out of model.
+        # This rebuilds the metamodel from the config.
         metamodel = metamodel.remove_structs(cfg)
         params = jnp.array(metamodel.parameters)
         par_offset = cfg.get("par_offset", 1.1)
@@ -985,6 +1060,7 @@ def fit_loop(metamodel, cfg, comm, nonpara=False):
             metamodel,
             r,
             nonpara,
+            noise_signal=noise_signal,
         )
         pars_after = np.array(metamodel.parameters)
         errs = np.array(metamodel.errs)
@@ -1031,12 +1107,17 @@ def fit_loop(metamodel, cfg, comm, nonpara=False):
             cfg,
             metamodel,
             nonpara,
+            noise_signal,
         )
         mpi4jax.barrier(comm=comm)
 
     # Chi-squared under a noise model shared by every fit of this data, for model comparison
     metamodel = aic_refit(
-        cfg, metamodel, "mcmc_median" if ran_mcmc else "lm_best_fit", nonpara
+        cfg,
+        metamodel,
+        "mcmc_median" if ran_mcmc else "lm_best_fit",
+        nonpara,
+        noise_signal,
     )
     mpi4jax.barrier(comm=comm)
 
@@ -1081,9 +1162,8 @@ def load_config(start_cfg, cfg_path):
 def _postfit(datasets: list, metamodel: MetaModel, cfg: dict, outdir: str):
     """
     Post-fit products: sync the datasets with the fitted metamodel, make the joint (multi-dataset) maps if the
-    config has a joint_map block, then run each dataset's own postfit. The joint maps go first because some
-    per-dataset postfits (act_map) overwrite their data with the residual and the model. Collective: every rank
-    of `comm` must call this.
+    config has a joint_map block, then run each dataset's own postfit. Collective: every rank of `comm` must
+    call this.
 
     Parameters
     ----------
@@ -1108,6 +1188,62 @@ def _postfit(datasets: list, metamodel: MetaModel, cfg: dict, outdir: str):
     metamodel.datasets = tuple(dataset.data for dataset in datasets)
 
 
+def _to_nonpara(metamodel: MetaModel, cfg: dict) -> MetaModel:
+    """
+    Convert the structures of a fitted metamodel listed in each model's `nonpara.to_copy`
+    config to a non-parametric structure, see `nonparametric.para_to_non_para`.
+    All models are set up for `nonpara.n_rounds` rounds (default: the rounds of `metamodel`),
+    see `nonparametric.reset_rounds`.
+
+    Parameters
+    ----------
+    metamodel : MetaModel
+        The fitted parametric metamodel.
+    cfg : dict
+        The config.
+        Parameter map entries of replaced structures are removed from it.
+
+    Returns
+    -------
+    nonparametamodel : MetaModel
+        A new metamodel with the non-parametric models and the datasets of `metamodel`.
+    """
+    n_rounds = cfg["nonpara"].get("n_rounds", None) or int(metamodel.n_rounds)
+    mm_cfg = cfg.get("metamodel", {})
+    models = []
+    for model in metamodel.models:
+        mcfg = cfg[model.name].get("nonpara", {})
+        if len(mcfg.get("to_copy", [])):
+            model = para_to_non_para(
+                model,
+                n_rounds,
+                mcfg["to_copy"],
+                mcfg.get("rmax", 180.0),
+                mcfg.get("struct_num", 0),
+                mcfg.get("sig_params", ["amp", "P0"]),
+                mcfg.get("default", (0, 10, 20, 30, 50, 80, 120, 180)),
+                mm_cfg,
+                mcfg.get("width", 20.0),
+                mcfg.get("rbins", None),
+            )
+        models += [reset_rounds(model, n_rounds)]
+    models = tuple(models)
+    par_map, pars, errs, cov = _compute_par_map_and_pars(mm_cfg, models)
+    # Not a copy of metamodel, that would keep its cached parameter names, priors, rounds, etc.
+    return MetaModel(
+        metamodel.global_comm,
+        models,
+        metamodel.datasets,
+        par_map,
+        metamodel.model_map,
+        _compute_metadata_map(models, metamodel.datasets),
+        pars,
+        errs,
+        cov,
+        metamodel.chisq,
+    )
+
+
 def main():
     parser = _make_parser()
     args = parser.parse_args()
@@ -1129,51 +1265,18 @@ def main():
         _postfit(datasets, metamodel, cfg, outdir)
         if "nonpara" in cfg and cfg["nonpara"]["convert"]:
             print_once("Setting up nonparametric model")
-            n_rounds = cfg["nonpara"].get("n_rounds", None)
-            nonpara_models = []
-            mm_cfg = cfg.get("metamodel", {})
-            for model in metamodel.models:
-                mnonpara = cfg[model.name].get("nonpara", {})
-                to_copy = mnonpara.get("to_copy", [])
-                if len(to_copy) == 0:
-                    nonpara_models += [copy(model)]
-                    continue
-                rmax = mnonpara.get("rmax", 180.0)
-                struct_num = mnonpara.get("struct_num", 0)
-                sig_params = mnonpara.get("sig_params", ["amp", "P0"])
-                default = mnonpara.get("default", (0, 10, 20, 30, 50, 80, 120, 180))
-                nonpara_model = para_to_non_para(
-                    model,
-                    n_rounds,
-                    to_copy,
-                    rmax,
-                    struct_num,
-                    sig_params,
-                    default,
-                    mm_cfg,
-                )
-                nonpara_models += [nonpara_model]
-            nonpara_models = tuple(nonpara_models)
-            par_map, pars, errs, cov = _compute_par_map_and_pars(mm_cfg, nonpara_models)
-            metadata_map = _compute_metadata_map(nonpara_models, metamodel.datasets)
-            nonparametamodel = copy(metamodel)
-            nonparametamodel.models = nonpara_models
-            nonparametamodel.parameter_map = par_map
-            nonparametamodel.parameters = pars
-            nonparametamodel.errs = errs
-            nonparametamodel.cov = cov
-            nonparametamodel.metadata_map = metadata_map
-            nonparametamodel = nonparametamodel.update(
-                pars=pars, errs=errs, cov=nonparametamodel.cov, chisq=metamodel.chisq
-            )
-
+            nonparametamodel = _to_nonpara(metamodel, cfg)
             outdir = get_outdir(cfg, nonparametamodel)
             cfg["outdir"] = outdir
             for dataset in datasets:
                 os.makedirs(os.path.join(outdir, dataset.name), exist_ok=True)
                 dataset.info["outdir"] = outdir
 
-            nonparametamodel = fit_loop(nonparametamodel, cfg, comm, True)
+            # Keep the parametric fit's noise: it takes the signal out of the data as well,
+            # and re-estimating from the flexible model's own residuals biases it
+            nonparametamodel = fit_loop(
+                nonparametamodel, cfg, comm, True, noise_signal=metamodel
+            )
             # The nonpara residuals use the nonpara model (this used to pass the parametric metamodel)
             _postfit(datasets, nonparametamodel, cfg, outdir)
 

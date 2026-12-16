@@ -4,6 +4,7 @@ from jitkasi.group import Group
 from jitkasi.tod import TOD, TODVec
 from mpi4py import MPI
 
+from witch import core, fitting
 from witch.containers import MetaModel
 from witch.dataset import DataSetData
 from witch.fitting import _run_lmfit_tod_chunks, _tod_chunked_objective
@@ -11,14 +12,19 @@ from witch.utils import NullComm
 
 
 class _DataVec:
+    """
+    Stand-in for a `TODVec`: `tods` holds groups (here lists of one value each),
+    iterating gives the groups and `iter_data` the values in them.
+    """
+
     def __init__(self, tods):
-        self.tods = list(tods)
+        self.tods = [t if isinstance(t, list) else [t] for t in tods]
 
     def __iter__(self):
         return iter(self.tods)
 
     def iter_data(self):
-        return iter(self.tods)
+        return (tod for group in self.tods for tod in group)
 
     def copy(self):
         return _DataVec(self.tods)
@@ -158,3 +164,34 @@ def test_chunked_objective_with_array_metadata_in_tods():
     np.testing.assert_allclose(chisq, 0.5 * (1 + 4 + 9))
     np.testing.assert_allclose(grad, [6.0])
     np.testing.assert_allclose(curve, [[3.0]])
+
+
+def test_chunked_objective_shares_model_evaluation(tod_metamodel, monkeypatch):
+    """
+    The TOD chunks share one evaluation of each model and its gradient per objective,
+    which gives the same objective as evaluating them in every chunk.
+    """
+    metamodel = tod_metamodel(ntod=3)
+    model_grad = core.model_grad
+    calls = []
+
+    def counted(*args):
+        calls.append(1)
+        return model_grad(*args)
+
+    def objective():
+        for model in metamodel.models:
+            model.__dict__.pop("model", None)
+            model.__dict__.pop("model_grad", None)
+        calls.clear()
+        out = _tod_chunked_objective(metamodel)
+        return out, len(calls)
+
+    monkeypatch.setattr(core, "model_grad", counted)
+    shared, n_shared = objective()
+    monkeypatch.setattr(fitting, "_eval_models", lambda metamodel: None)
+    per_chunk, n_per_chunk = objective()
+
+    assert (n_shared, n_per_chunk) == (1, 3)
+    for s, p in zip(shared, per_chunk):
+        np.testing.assert_allclose(s, p, rtol=1e-12)

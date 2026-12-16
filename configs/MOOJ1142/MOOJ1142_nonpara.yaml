@@ -8,34 +8,31 @@ model_map: True
 name: "MOOJ1142"
 sim: False
 
-path:
+paths:
   subdir: "nonpara"
 
 coords:
   x0: "Angle('11 42 47.44 hours').to(u.radian).value" #peak
   y0: "Angle('15:27:13.10 degrees').to(u.radian).value" #peak
 
-# Define the model
-model:
-  # Unit conversion to apply at the end
-  # Will be evaled
-  unit_conversion: "float(wu.get_da(constants['z'])*wu.y2K_RJ(constants['freq'], constants['Te'])*wu.XMpc/wu.me)"
-  # Structure to include in the model
+# Define the models
+cluster_model:
+  # Structures to include in the model
   structures:
     # Name of the first structure
     nonpara:
     # Name of the first structure
       structure: "nonpara_power"
-      n_rbins: 5
+      n_rbins: 5 # Number of nodes
       parameters:
+        # Radii of the nodes in arcsec, > 0 and increasing; the pressure is a power law between
+        # them and the first and last power laws continue past the ends
         rbins:
-          #value: "(0, 30, 60, 90, 120, 180, 300)"
-          value: "(0,30,60, 120, 180)"
-        amps:
-          value: "jnp.array([8.387e5, 4.099e4, 1.233e2, 1.39, 0.0])"
-          to_fit: True
-        pows:
-          value: "jnp.array([-4.27, -3.65, -2.31, -1.01, -4])"
+          #value: "(15, 30, 60, 90, 120, 180, 300)"
+          value: "(15, 30, 60, 120, 180)"
+        # log10 of the pressure at the nodes, started at the gNFW of MOOJ1142_gNFW_rs_peak_subcluster.yaml
+        logp:
+          value: "jnp.array([-0.855, -1.486, -2.114, -2.738, -3.101])"
           to_fit: True
         dx_1: # Name of the first parameter
           value: 0.0 # Value to use/start at, will be evaled
@@ -46,9 +43,6 @@ model:
         dz_1:
           value: 0.0
           to_fit: False
-        c:
-          value: 0
-          to_fit: True
             #    isobeta:
             #      structure: "isobeta"
             #      parameters:
@@ -74,6 +68,9 @@ model:
             #          value: 0.01
             #          to_fit: True
             #          priors: [0.0, 10.0]
+
+ps_model:
+  structures:
     ps_gauss:
       structure: "gaussian"
       parameters:
@@ -90,3 +87,17 @@ model:
         amp_g:
           value: 0.001305594365157566
           to_fit: True
+
+datasets:
+  mustang2:
+    point_sources:
+      - "ps_model"
+
+metamodel:
+  models:
+    - cluster_model
+    - ps_model
+  model_map:
+    mustang2:
+      - cluster_model
+      - ps_model

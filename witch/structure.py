@@ -1518,19 +1518,24 @@ def add_powerlaw_cos(
 @jax.jit
 def nonpara_power(
     nonpara_rbins: jax.Array,
-    nonpara_amps: jax.Array,
-    nonpara_pows: jax.Array,
+    nonpara_logp: jax.Array,
     dx: float,
     dy: float,
     dz: float,
-    c: float,
     xyz: tuple[jax.Array, jax.Array, jax.Array, float, float],
 ) -> jax.Array:
     """
-    Function which computes 3D pressure of segmented power laws
+    Function which computes the 3D pressure of a profile that is a power law between nodes.
+    See `powerlaw.broken_power` for the form of the profile: it is set by the pressure at the
+    nodes, and continues the last power law out to infinity, so it doesn't depend on the grid.
 
     Parameters:
     -----------
+    nonpara_rbins : jax.Array
+        Radii of the nodes, at least two, all > 0 and increasing.
+        Units: arcsec
+    nonpara_logp : jax.Array
+        log10 of the pressure at the nodes.
     dx : float
         RA of cluster center relative to grid origin.
         Passed to `grid.transform_grid`.
@@ -1543,32 +1548,18 @@ def nonpara_power(
         Line of sight offset of cluster center relative to grid origin.
         Passed to `grid.transform_grid`.
         Units: arcsec
-    rbins : jax.Array
-        Array of bin edges for power laws
-    amps : jax.Array
-        Amplitudes of power laws
-    pows : jax.Array
-        Exponents of power laws
-    c : float
-        Constant offset for powerlaws
     xyz : tuple[jax.Array, jax.Array, jax.Array, float, float]
         Coordinte grid to calculate model on.
         See `containers.Model.xyz` for details.
+
+    Returns
+    -------
+    pressure : jax.Array
+        The pressure evaluated on the grid.
     """
     x, y, z, *_ = transform_grid(dx, dy, dz, 1.0, 1.0, 1.0, 0.0, xyz)
     r = jnp.sqrt(x**2 + y**2 + z**2)
-    nonpara_rbins = jnp.append(nonpara_rbins, jnp.array([jnp.amax(r)]))
-    mapshape = r.shape
-    r = r.ravel()
-    condlist = [
-        jnp.array((nonpara_rbins[i] <= r) & (r < nonpara_rbins[i + 1]))
-        for i in range(len(nonpara_pows) - 1, -1, -1)
-    ]
-    pressure = broken_power(
-        r, condlist, nonpara_rbins, nonpara_amps, nonpara_pows, c
-    ).reshape(mapshape)
-
-    return pressure
+    return broken_power(r, nonpara_rbins, nonpara_logp)
 
 
 # Get number of parameters for each structure
@@ -1591,7 +1582,40 @@ N_PAR_EGAUSSIAN = len(inspect.signature(egaussian).parameters) - 1
 N_PAR_UNIFORM = len(inspect.signature(add_uniform).parameters) - 2
 N_PAR_EXPONENTIAL = len(inspect.signature(add_exponential).parameters) - 2
 N_PAR_POWERLAW = len(inspect.signature(add_powerlaw).parameters) - 2
+
+
+@jax.jit
+def offset(
+    offset: float, xyz: tuple[jax.Array, jax.Array, jax.Array, float, float]
+) -> jax.Array:
+    """
+    Constant offset of a map, in the units of the data (e.g. the mean of a map cutout).
+
+    It is 0 on the grid: `MetaModel.model_proj` adds `offset` to every sample of each
+    data item the structure applies to (see `containers.Structure.maps`), after the
+    projection and the metadata, so the offset covers the whole map and gets neither
+    the beam nor the prefactor.
+
+    Parameters
+    ----------
+    offset : float
+        The offset.
+        Units: data units
+    xyz : tuple[jax.Array, jax.Array, jax.Array, float, float]
+        Coordinte grid to calculate model on.
+        See `containers.Model.xyz` for details.
+
+    Returns
+    -------
+    model : jax.Array
+        Zeros with the shape of the integrated grid.
+    """
+    _ = offset
+    return jnp.zeros((xyz[0].shape[0], xyz[1].shape[1]))
+
+
 N_PAR_NONPARA_POWER = len(inspect.signature(nonpara_power).parameters) - 1
+N_PAR_OFFSET = len(inspect.signature(offset).parameters) - 1
 N_NONPARA_POWER = _get_nonpara(inspect.signature(nonpara_power))
 
 # Make a convenience mapping
@@ -1614,6 +1638,7 @@ STRUCT_FUNCS = {
     "qso": qso,
     "sph_isobeta": sph_isobeta,
     "nonpara_power": nonpara_power,
+    "offset": offset,
 }
 STRUCT_N_PAR = {
     "a10": N_PAR_A10,
@@ -1634,6 +1659,7 @@ STRUCT_N_PAR = {
     "qso": N_PAR_QSO,
     "sph_isobeta": N_PAR_SPH_ISOBETA,
     "nonpara_power": N_PAR_NONPARA_POWER,
+    "offset": N_PAR_OFFSET,
 }
 STRUCT_N_NONPARA = {
     "nonpara_power": N_NONPARA_POWER,
@@ -1657,4 +1683,5 @@ STRUCT_STAGE = {
     "qso": 0,
     "sph_isobeta": 0,
     "nonpara_power": -1,
+    "offset": 2,
 }

@@ -169,6 +169,54 @@ def _metamodel_for_tod(metamodel: MetaModel, dataset_ind: int, group):
     return chunk_metamodel
 
 
+def _eval_models(metamodel: MetaModel) -> tuple[tuple[jax.Array, jax.Array], ...]:
+    """
+    Evaluate every model and its gradient once, for the per TOD objectives to share.
+    Each of them would otherwise recompute every model, which costs more than the
+    TOD work for expensive models (e.g. non-parametric ones with many parameters).
+
+    Parameters
+    ----------
+    metamodel : MetaModel
+        The metamodel whose models to evaluate.
+
+    Returns
+    -------
+    evals : tuple[tuple[jax.Array, jax.Array], ...]
+        `Model.model_grad` of each model.
+    """
+    return tuple(model.model_grad for model in metamodel.models)
+
+
+def _with_models(
+    metamodel: MetaModel, evals: tuple[tuple[jax.Array, jax.Array], ...]
+) -> MetaModel:
+    """
+    Copy of `metamodel` whose models return precomputed values as their model and gradient.
+
+    Parameters
+    ----------
+    metamodel : MetaModel
+        The metamodel to copy.
+    evals : tuple[tuple[jax.Array, jax.Array], ...]
+        `Model.model_grad` of each model, as returned by `_eval_models`.
+
+    Returns
+    -------
+    metamodel : MetaModel
+        The copy, its models are copies as well.
+    """
+    models = []
+    for model, (pred, grad) in zip(metamodel.models, evals):
+        model = copy(model)
+        # Fill the caches of the `model` and `model_grad` cached properties
+        model.__dict__ |= {"model": pred, "model_grad": (pred, grad)}
+        models.append(model)
+    metamodel = copy(metamodel)
+    metamodel.models = tuple(models)
+    return metamodel
+
+
 def _make_tod_objectives(metamodel: MetaModel):
     objectives = []
     for dataset_ind, dataset in enumerate(metamodel.datasets):
@@ -182,10 +230,13 @@ def _make_tod_objectives(metamodel: MetaModel):
 
             def objective_for_tod(
                 current_metamodel,
+                evals=None,
                 dataset_ind=dataset_ind,
                 group=group,
                 objective=objective,
             ):
+                if evals is not None:
+                    current_metamodel = _with_models(current_metamodel, evals)
                 chunk_metamodel = _metamodel_for_tod(
                     current_metamodel, dataset_ind, group
                 )
@@ -207,8 +258,9 @@ def _tod_chunked_objective(metamodel: MetaModel, objectives=None):
 
     if objectives is None:
         objectives = _make_tod_objectives(metamodel)
+    evals = _eval_models(metamodel) if isinstance(metamodel, MetaModel) else None
     for objective in objectives:
-        chisq, grad, curve = objective(metamodel)
+        chisq, grad, curve = objective(metamodel, evals)
         chisq, grad, curve = jax.device_get((chisq, grad, curve))
         local_chisq += float(chisq)
         local_grad += np.asarray(grad)

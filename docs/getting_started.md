@@ -414,6 +414,7 @@ The model is constructed in several stages:
 * Stage 1: modify the 3d grid. This is where substructure like bubbles and shocks are added.
 * At this point the model is integrated along the line of sight, reducing it to 2d.
 * Stage 2: add 2d models to the model. This is can be used to add profiles that don't need to interact with cluster substructure.
+  The `offset` structure is a special case: a constant in data units added to whole maps (picked by name with its `maps` patterns) after the beam and prefactor, for a map's arbitrary zero level. Setting `offsets: True` in a map dataset's config adds one per map and replaces subtracting each map's mean.
 * At this point the model is convolved with the beam.
 * Stage 3: add 2d models to the model that we didn't want to beam convolved. This is really only used for adding point sources.
 

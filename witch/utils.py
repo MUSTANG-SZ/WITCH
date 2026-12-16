@@ -589,9 +589,44 @@ def get_radial_mask(data, pix_size, radius):
     return dist < radius
 
 
-def bin_map(data: ArrayLike, pixsize: float) -> tuple[np.array, np.array, np.array]:
+def radial_bin(
+    data: ArrayLike, rad: ArrayLike, edges: ArrayLike
+) -> tuple[np.ndarray, np.ndarray]:
     """
-    Bins data radially.
+    Mean and variance of data in radial bins, where bin `k` holds the pixels with
+    `edges[k] < rad <= edges[k + 1]`.
+
+    Parameters
+    ----------
+    data : ArrayLike
+        Data to bin.
+    rad : ArrayLike
+        Radius of each pixel of `data`, same shape as `data`.
+    edges : ArrayLike
+        Bin edges in increasing order, in the same units as `rad`.
+
+    Returns
+    -------
+    mean : np.ndarray
+        Mean of the pixels in each bin, 0 for empty bins.
+    var : np.ndarray
+        Variance of the pixels in each bin, 0 for empty bins.
+    """
+    nbins = len(edges) - 1
+    idx = np.digitize(np.ravel(rad), edges, right=True) - 1
+    good = (idx >= 0) & (idx < nbins)
+    idx, vals = idx[good], np.ravel(np.asarray(data))[good]
+    counts = np.maximum(np.bincount(idx, minlength=nbins), 1)
+    mean = np.bincount(idx, vals, minlength=nbins) / counts
+    var = np.bincount(idx, (vals - mean[idx]) ** 2, minlength=nbins) / counts
+    return mean, var
+
+
+def bin_map(
+    data: ArrayLike, pixsize: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Bins data radially about the center of the map, in bins `pixsize` wide.
 
     Parameters
     ----------
@@ -602,12 +637,12 @@ def bin_map(data: ArrayLike, pixsize: float) -> tuple[np.array, np.array, np.arr
 
     Returns
     -------
-    rs : np.array
+    rs : np.ndarray
         Left bin edges
-    bin1d : np.array
-        Mean of pixels in bin
-    var1d : np.array
-        Variance of pixels in bin
+    bin1d : np.ndarray
+        Mean of pixels in bin, 0 for empty bins
+    var1d : np.ndarray
+        Variance of pixels in bin, 0 for empty bins
     """
     x = np.linspace(
         -data.shape[1] / 2 * pixsize, data.shape[1] / 2 * pixsize, data.shape[1]
@@ -615,31 +650,29 @@ def bin_map(data: ArrayLike, pixsize: float) -> tuple[np.array, np.array, np.arr
     y = np.linspace(
         -data.shape[0] / 2 * pixsize, data.shape[0] / 2 * pixsize, data.shape[0]
     )
-
-    X, Y = np.meshgrid(x, y)
-    R = np.sqrt(X**2 + Y**2)  # TODO: miscentering?
-
-    rs = np.arange(0, np.amax(R), pixsize)
-    rs = np.append(rs, 999999)
-    bin1d = np.zeros(len(rs) - 1)
-    var1d = np.zeros(len(rs) - 1)
-
-    for k in range(len(rs) - 1):
-        pixels = [
-            data[i, j]
-            for i in range(len(y))
-            for j in range(len(x))
-            if rs[k] < R[i, j] <= rs[k + 1]
-        ]
-        if len(pixels) == 0:
-            bin1d[k] = 0
-            var1d[k] = 0
-        else:
-            bin1d[k] = np.mean(pixels)
-            var1d[k] = np.var(pixels)
-    rs = rs[:-1]
-
+    rad = np.hypot(*np.meshgrid(x, y))  # TODO: miscentering?
+    rs = np.arange(0, np.amax(rad), pixsize)
+    bin1d, var1d = radial_bin(data, rad, np.append(rs, np.inf))
     return rs, bin1d, var1d
+
+
+def fits_offsets(dset_cfg: dict) -> bool:
+    """
+    Whether a dataset's maps get fitted offsets (`datasets.<name>.offsets`, a bool or
+    one bool per round). Any value other than None or False adds the offsets, even if
+    none of the rounds fit them.
+
+    Parameters
+    ----------
+    dset_cfg : dict
+        The dataset's config, `cfg["datasets"][name]`.
+
+    Returns
+    -------
+    fits_offsets : bool
+        True if the dataset has offsets.
+    """
+    return dset_cfg.get("offsets", None) not in (None, False)
 
 
 ### Fake MPI for saving
@@ -647,6 +680,22 @@ class NullComm:
     def __getattr__(self, name: str, /):
         _ = name
         return self._null_func
+
+    def allgather(self, obj):
+        """
+        Gather `obj` from every rank of a one rank communicator.
+
+        Parameters
+        ----------
+        obj : Any
+            The object to gather.
+
+        Returns
+        -------
+        gathered : list
+            `[obj]`.
+        """
+        return [obj]
 
     def _null_func(*args, **kwargs):
         _ = args, kwargs
