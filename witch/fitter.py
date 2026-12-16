@@ -493,13 +493,33 @@ def _save_model(cfg, metamodel, desc_str, nonpara=False):
         yaml.dump(final, file, sort_keys=False)
 
 
-def _reestimate_noise(metamodel):
+def _reestimate_noise(
+    metamodel: MetaModel, signal: MetaModel | None = None
+) -> MetaModel:
+    """
+    Re-estimate the noise of every TOD or map from its residual, the data minus a model.
+    The point is to take the signal out of the data the noise is estimated from.
+
+    Parameters
+    ----------
+    metamodel : MetaModel
+        The metamodel whose datasets get the new noise models.
+    signal : MetaModel | None, default: None
+        The metamodel whose projection is subtracted, `metamodel` if None. It has to have
+        the same datasets, e.g. the parametric fit a non-parametric metamodel was made from.
+
+    Returns
+    -------
+    metamodel : MetaModel
+        `metamodel`, with the noise of its datasets updated in place.
+    """
+    signal = metamodel if signal is None else signal
     for i, dataset in enumerate(metamodel.datasets):
         j = 0
         for group in dataset.datavec:
             residuals = []
             for data in group:
-                pred = metamodel.model_proj(i, j)
+                pred = signal.model_proj(i, j)
                 residuals.append(data.data - pred)
                 j += 1
             args, kwargs = _group_noise_args(
@@ -576,6 +596,7 @@ def _run_fit(
     metamodel,
     r,
     nonpara=False,
+    noise_signal=None,
 ):
     metamodel.set_round(r)
     to_fit = np.array(metamodel.to_fit)
@@ -600,7 +621,9 @@ def _run_fit(
     print_once(metamodel)
     _save_model(cfg, metamodel, f"fit{r}", nonpara)
 
-    metamodel = _reestimate_noise(metamodel)
+    # With a fixed signal model (see fit_loop) the noise doesn't depend on this fit
+    if noise_signal is None:
+        metamodel = _reestimate_noise(metamodel)
     return metamodel, i, float(lmd)
 
 
@@ -624,7 +647,7 @@ def _mcmc_checkpoint_callback(
         print_once(f"[checkpoint] Saved MCMC checkpoint at step {step} -> {ckpt_path}")
 
 
-def _run_mcmc(cfg, metamodel, nonpara=False):
+def _run_mcmc(cfg, metamodel, nonpara=False, noise_signal=None):
     print_once("Running MCMC")
     # The noise was re-estimated after LM, see the comment in fit_loop
     jax.clear_caches()
@@ -720,7 +743,8 @@ def _run_mcmc(cfg, metamodel, nonpara=False):
         # samples are incomplete on non root procs
         del samples
 
-    metamodel = _reestimate_noise(metamodel)
+    if noise_signal is None:
+        metamodel = _reestimate_noise(metamodel)
     return metamodel
 
 
@@ -739,7 +763,7 @@ def _initial_noise(metamodel):
     return metamodel
 
 
-def aic_refit(cfg, metamodel, start, nonpara=False):
+def aic_refit(cfg, metamodel, start, nonpara=False, noise_signal=None):
     """
     Maximum likelihood under the initial noise model, for comparing models with the AIC.
 
@@ -761,6 +785,8 @@ def aic_refit(cfg, metamodel, start, nonpara=False):
         Description of the starting parameters, saved in `aic.yaml`.
     nonpara : bool, default: False
         If True the outputs get a `_nonpara` suffix.
+    noise_signal : MetaModel | None, default: None
+        The model the fit's noise is estimated with, see `fit_loop`.
 
     Returns
     -------
@@ -824,7 +850,7 @@ def aic_refit(cfg, metamodel, start, nonpara=False):
         )
 
     # Back to the fit's noise model for the rest of the pipeline
-    metamodel = _reestimate_noise(metamodel)
+    metamodel = _reestimate_noise(metamodel, noise_signal)
     jax.clear_caches()
     return metamodel
 
@@ -887,7 +913,33 @@ def _next_round(
     return nxt if nxt < len(masks) else None
 
 
-def fit_loop(metamodel, cfg, comm, nonpara=False):
+def fit_loop(metamodel, cfg, comm, nonpara=False, noise_signal=None):
+    """
+    Fit a metamodel: rounds of LM, then MCMC if configured, then the AIC refit.
+
+    Parameters
+    ----------
+    metamodel : MetaModel
+        The metamodel to fit.
+    cfg : dict
+        The config.
+    comm : MPI.Intracomm
+        Communicator of all tasks.
+    nonpara : bool, default: False
+        If True this is the non-parametric fit: checkpoints and outputs get a
+        `nonpara` suffix and sims don't move the starting parameters.
+    noise_signal : MetaModel | None, default: None
+        If None the noise is re-estimated from the residuals of `metamodel` after
+        every round. Otherwise the noise is estimated with this model's projection
+        subtracted and stays fixed, e.g. the converged parametric fit for the
+        non-parametric rounds: re-estimating from a flexible model's own residuals
+        lets the noise absorb its misfit, which drags weakly constrained parameters.
+
+    Returns
+    -------
+    metamodel : MetaModel
+        The fitted metamodel.
+    """
     if metamodel is None:
         raise ValueError("Can't fit without metamodel defined!")
     # ensure checkpoint directory exists
@@ -944,7 +996,7 @@ def fit_loop(metamodel, cfg, comm, nonpara=False):
         loaded_metamodel.model_map = metamodel.model_map
         loaded_metamodel.metadata_map = metamodel.metadata_map
         start_round = loaded_start_round
-        metamodel = _reestimate_noise(loaded_metamodel)
+        metamodel = _reestimate_noise(loaded_metamodel, noise_signal)
 
         print_once(f"[resume] Checkpoint OK. Resuming from round {start_round}")
     elif cfg.get("archive_old_outputs", True):
@@ -953,12 +1005,12 @@ def fit_loop(metamodel, cfg, comm, nonpara=False):
         _archive_old_outputs(cfg["outdir"])
     comm.barrier()
 
-    if cfg["sim"]:
+    # The nonparametric metamodel is made from the fitted one, which already has the
+    # structs removed, and starts from that fit rather than from the injected values
+    if cfg["sim"] and not nonpara:
         # Remove structs we deliberately want to leave out of model.
-        # This rebuilds the metamodel from the config, so not for the nonparametric one,
-        # which is made from the fitted metamodel that already has them removed.
-        if not nonpara:
-            metamodel = metamodel.remove_structs(cfg)
+        # This rebuilds the metamodel from the config.
+        metamodel = metamodel.remove_structs(cfg)
         params = jnp.array(metamodel.parameters)
         par_offset = cfg.get("par_offset", 1.1)
         params = params.at[metamodel.to_fit_ever].multiply(
@@ -1008,6 +1060,7 @@ def fit_loop(metamodel, cfg, comm, nonpara=False):
             metamodel,
             r,
             nonpara,
+            noise_signal=noise_signal,
         )
         pars_after = np.array(metamodel.parameters)
         errs = np.array(metamodel.errs)
@@ -1054,12 +1107,17 @@ def fit_loop(metamodel, cfg, comm, nonpara=False):
             cfg,
             metamodel,
             nonpara,
+            noise_signal,
         )
         mpi4jax.barrier(comm=comm)
 
     # Chi-squared under a noise model shared by every fit of this data, for model comparison
     metamodel = aic_refit(
-        cfg, metamodel, "mcmc_median" if ran_mcmc else "lm_best_fit", nonpara
+        cfg,
+        metamodel,
+        "mcmc_median" if ran_mcmc else "lm_best_fit",
+        nonpara,
+        noise_signal,
     )
     mpi4jax.barrier(comm=comm)
 
@@ -1214,7 +1272,11 @@ def main():
                 os.makedirs(os.path.join(outdir, dataset.name), exist_ok=True)
                 dataset.info["outdir"] = outdir
 
-            nonparametamodel = fit_loop(nonparametamodel, cfg, comm, True)
+            # Keep the parametric fit's noise: it takes the signal out of the data as well,
+            # and re-estimating from the flexible model's own residuals biases it
+            nonparametamodel = fit_loop(
+                nonparametamodel, cfg, comm, True, noise_signal=metamodel
+            )
             # The nonpara residuals use the nonpara model (this used to pass the parametric metamodel)
             _postfit(datasets, nonparametamodel, cfg, outdir)
 

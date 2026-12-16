@@ -1,5 +1,6 @@
 """Tests for the fit output bookkeeping in fitter.py: output dirs and archiving old runs."""
 
+from copy import copy
 from pathlib import Path
 
 import numpy as np
@@ -150,3 +151,29 @@ def test_next_round_does_not_merge_a_block_that_comes_back() -> None:
     masks = _masks(((True, False), 2), ((False, True), 1), ((True, False), 2))
     assert fitter._next_round(masks, 0, 2, 2) == 2
     assert fitter._next_round(masks, 2, 2, 2) == 3
+
+
+def _filtered(metamodel) -> list[np.ndarray]:
+    """The noise filter of every group applied to its own data."""
+    return [
+        np.asarray(d)
+        for dataset in metamodel.datasets
+        for group in dataset.datavec
+        for d in group.apply_noise()
+    ]
+
+
+def test_reestimate_noise_subtracts_the_given_signal(tod_metamodel) -> None:
+    """The noise is estimated with the `signal` metamodel removed, by default the metamodel's own."""
+    mm = tod_metamodel()
+    own = _filtered(fitter._reestimate_noise(mm))
+    same = _filtered(fitter._reestimate_noise(mm, signal=mm))
+    for a, b in zip(own, same, strict=True):
+        np.testing.assert_array_equal(a, b)
+    # A different signal model, e.g. the parametric fit for the non-parametric rounds
+    other = copy(mm).update(mm.parameters * 3.0, mm.errs, mm.cov, mm.chisq)
+    with_other = _filtered(fitter._reestimate_noise(mm, signal=other))
+    of_other = _filtered(fitter._reestimate_noise(other))
+    for a, b, c in zip(own, with_other, of_other, strict=True):
+        np.testing.assert_array_equal(b, c)
+        assert not np.allclose(a, b)
