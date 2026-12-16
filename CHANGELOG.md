@@ -1,3 +1,16 @@
+## 11.16.0 (2026-12-16)
+
+### Feat
+
+- fitted per-map offsets, replacing map mean subtraction
+- **nonpara**: fix the non-parametric mode, make it ~80x faster, fit log pressure at nodes
+
+### Fix
+
+- **configs**: MOOJ1142 nonpara configs use log pressure nodes and the metamodel format
+- **nonpara**: keep the parametric fit's noise for the non-parametric rounds
+- **tests**: fake TOD vector holds groups like TODVec
+
 ## 11.15.0 (2026-12-14)
 
 ### Fix
