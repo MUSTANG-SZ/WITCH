@@ -656,11 +656,46 @@ def bin_map(
     return rs, bin1d, var1d
 
 
+def fits_offsets(dset_cfg: dict) -> bool:
+    """
+    Whether a dataset's maps get fitted offsets (`datasets.<name>.offsets`, a bool or
+    one bool per round). Any value other than None or False adds the offsets, even if
+    none of the rounds fit them.
+
+    Parameters
+    ----------
+    dset_cfg : dict
+        The dataset's config, `cfg["datasets"][name]`.
+
+    Returns
+    -------
+    fits_offsets : bool
+        True if the dataset has offsets.
+    """
+    return dset_cfg.get("offsets", None) not in (None, False)
+
+
 ### Fake MPI for saving
 class NullComm:
     def __getattr__(self, name: str, /):
         _ = name
         return self._null_func
+
+    def allgather(self, obj):
+        """
+        Gather `obj` from every rank of a one rank communicator.
+
+        Parameters
+        ----------
+        obj : Any
+            The object to gather.
+
+        Returns
+        -------
+        gathered : list
+            `[obj]`.
+        """
+        return [obj]
 
     def _null_func(*args, **kwargs):
         _ = args, kwargs

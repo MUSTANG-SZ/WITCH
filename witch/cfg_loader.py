@@ -1,11 +1,16 @@
+import glob
+import inspect
 import os
+from collections.abc import Sequence
 from importlib import import_module
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+from mpi4py import MPI
 
 import witch.fitter as fitter
+import witch.utils as wu
 from witch.containers import MetaModel
 from witch.dataset import DataSet, DataSetData
 from witch.fitter import *
@@ -58,6 +63,144 @@ def check_fit_datasets(cfg: dict, metamodel: MetaModel) -> None:
             f"Free parameters {unconstrained} only enter datasets with fit: False "
             f"(fitted: {fitted}), fix them (to_fit: False) or fit those datasets"
         )
+
+
+def _weighted_mean(item) -> float:
+    """
+    Mean of a data item weighted by its `ivar` if it has one, 0 if it has no weight.
+
+    Parameters
+    ----------
+    item : Any
+        A data item with `data` and optionally `ivar`, e.g. a `jitkasi` map.
+
+    Returns
+    -------
+    mean : float
+        The weighted mean.
+    """
+    data = np.asarray(item.data)
+    weight = np.broadcast_to(np.asarray(getattr(item, "ivar", 1.0)), data.shape)
+    total = weight.sum()
+    return float((weight * data).sum() / total) if total > 0 else 0.0
+
+
+def _offset_noise_kwargs(dset_cfg: dict, noise_class: type, kwargs: dict) -> dict:
+    """
+    With fitted offsets, a noise model that marginalises the map mean itself
+    (a `mean_sigma` argument, e.g. `NoiseCMBMap`) leaves it to the offsets:
+    `mean_sigma` defaults to 0, so the offsets get their real errors.
+
+    Parameters
+    ----------
+    dset_cfg : dict
+        The dataset's config, `cfg["datasets"][name]`.
+    noise_class : type
+        The dataset's noise class.
+    kwargs : dict
+        The noise kwargs from the config, an explicit `mean_sigma` is kept.
+
+    Returns
+    -------
+    kwargs : dict
+        The noise kwargs to use.
+    """
+    compute = getattr(noise_class, "compute", None)
+    if (
+        wu.fits_offsets(dset_cfg)
+        and compute is not None
+        and "mean_sigma" in inspect.signature(compute).parameters
+    ):
+        return {"mean_sigma": 0.0} | kwargs
+    return kwargs
+
+
+def _add_offset_models(
+    cfg: dict, datasets: Sequence[DataSet], comm: MPI.Intracomm
+) -> None:
+    """
+    For each dataset with `datasets.<name>.offsets` set, add a model `<name>_offsets`
+    to `cfg` with one `offset` structure per map, mapped only to that dataset.
+    The offsets are in data units and replace subtracting each map's mean
+    (e.g. `zero_mean` of `act_map`) and the noise model's own mean prior
+    (see `_offset_noise_kwargs`). They start at the ivar weighted mean of each map.
+    `offsets` is the `to_fit` of the offsets: a bool or one bool per round.
+    A config that already has a model called `<name>_offsets` is left as it is,
+    so a config saved by an earlier run (or a hand written offset model) is reused.
+    Collective: every rank of `comm` must call this.
+
+    Parameters
+    ----------
+    cfg : dict
+        The config, updated in place.
+    datasets : Sequence[DataSet]
+        The datasets loaded on this rank.
+    comm : MPI.Intracomm
+        Communicator over all ranks, the maps of a dataset can be split between them.
+
+    Raises
+    ------
+    ValueError
+        If offsets are requested for a TOD dataset, where a constant per TOD is a
+        common mode the noise model removes.
+    """
+    metacfg = cfg.get("metamodel", {})
+    models = metacfg.get("models", ["model"])
+    wanted = [
+        name
+        for name, dcfg in cfg["datasets"].items()
+        if wu.fits_offsets(dcfg) and f"{name}_offsets" not in models
+    ]
+    if not wanted:
+        return
+    local = {
+        dset.name: (
+            dset.mode,
+            (
+                [(item.name, _weighted_mean(item)) for item in dset.datavec.iter_data()]
+                if dset.mode == "map"
+                else []
+            ),
+        )
+        for dset in datasets
+        if dset.name in wanted
+    }
+    items, modes = {name: [] for name in wanted}, {}
+    for part in comm.allgather(local):
+        for name, (mode, its) in part.items():
+            modes[name] = mode
+            items[name] += its
+
+    metacfg = cfg.setdefault("metamodel", metacfg)
+    metacfg["model_map"] = metacfg.get(
+        "model_map", {name: list(models) for name in cfg["datasets"]}
+    )
+    metacfg["models"] = models = list(models)
+    n_rounds = max(1, cfg.get("n_rounds", 1))
+    for name in wanted:
+        if modes.get(name) == "tod":
+            raise ValueError(
+                f"{name}: offsets are only for map datasets, a constant per TOD is "
+                "a common mode that the noise model removes"
+            )
+        # No maps loaded on any rank
+        if not items[name]:
+            continue
+        fit = cfg["datasets"][name]["offsets"]
+        fit = [bool(fit)] * n_rounds if isinstance(fit, bool) else list(fit)
+        model = f"{name}_offsets"
+        cfg[model] = {
+            "structures": {
+                f"offset_{item}": {
+                    "structure": "offset",
+                    "maps": [glob.escape(item)],
+                    "parameters": {"offset": {"value": val, "to_fit": fit}},
+                }
+                for item, val in sorted(items[name])
+            }
+        }
+        models.append(model)
+        metacfg["model_map"][name] = [*metacfg["model_map"][name], model]
 
 
 def load_cfg(cfg, args=None):
@@ -175,7 +318,11 @@ def load_cfg(cfg, args=None):
         # Setup noise
         noise_class = eval(str(cfg["datasets"][dset_name]["noise"]["class"]))
         noise_args = tuple(eval(str(cfg["datasets"][dset_name]["noise"]["args"])))
-        noise_kwargs = eval(str(cfg["datasets"][dset_name]["noise"]["kwargs"]))
+        noise_kwargs = _offset_noise_kwargs(
+            cfg["datasets"][dset_name],
+            noise_class,
+            eval(str(cfg["datasets"][dset_name]["noise"]["kwargs"])),
+        )
 
         # Init dataset
         dataset = DataSet(
@@ -212,6 +359,7 @@ def load_cfg(cfg, args=None):
         datasets += [dataset]
 
     datasets = tuple(datasets)
+    _add_offset_models(cfg, datasets, comm)
     # Define the model and get stuff setup fitting
     if "metamodel" in cfg:
         metamodel = MetaModel.from_config(

@@ -85,21 +85,33 @@ class Structure:
         Should be a string that appears in `core.ORDER`
     parameters : list[Parameter]
         The model parameters for this structure.
+    n_rbins : int, default: 0
+        Number of radial bins, only for non-parametric structures.
+    maps : tuple[str, ...] | None, default: None
+        Only for `offset` structures: `fnmatch` patterns of the names of the data
+        (e.g. maps) the offset is added to. None adds it to all data of the datasets
+        the model is mapped to.
 
     Raises
     ------
     ValueError
         If `structure` is not a valid structure.
         If we have the wrong number of parameters.
+        If `maps` is set for a structure that is not an `offset`.
     """
 
     name: str
     structure: str
     parameters: list[Parameter]
     n_rbins: int = 0
+    maps: tuple[str, ...] | None = None
 
     def __post_init__(self):
         self.structure = self.structure.lower()
+        if self.maps is not None:
+            if self.structure != "offset":
+                raise ValueError(f"{self.name}: only offset structures take maps")
+            self.maps = (self.maps,) if isinstance(self.maps, str) else tuple(self.maps)
         # Check that this is a valid structure
         if self.structure not in STRUCT_N_PAR.keys():
             raise ValueError(f"{self.name} has invalid structure: {self.structure}")
@@ -113,13 +125,13 @@ class Structure:
     # Don't call this on your own
     def tree_flatten(self) -> tuple[tuple, tuple]:
         children = tuple(self.parameters)
-        aux_data = (self.name, self.structure, self.n_rbins)
+        aux_data = (self.name, self.structure, self.n_rbins, self.maps)
 
         return (children, aux_data)
 
     @classmethod
     def tree_unflatten(cls, aux_data, children) -> Self:
-        name, structure, n_rbins = aux_data
+        name, structure, n_rbins, maps = aux_data
         parameters = children
 
-        return cls(name, structure, list(parameters), n_rbins)
+        return cls(name, structure, list(parameters), n_rbins, maps)

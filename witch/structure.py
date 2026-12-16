@@ -1584,7 +1584,38 @@ N_PAR_EXPONENTIAL = len(inspect.signature(add_exponential).parameters) - 2
 N_PAR_POWERLAW = len(inspect.signature(add_powerlaw).parameters) - 2
 
 
+@jax.jit
+def offset(
+    offset: float, xyz: tuple[jax.Array, jax.Array, jax.Array, float, float]
+) -> jax.Array:
+    """
+    Constant offset of a map, in the units of the data (e.g. the mean of a map cutout).
+
+    It is 0 on the grid: `MetaModel.model_proj` adds `offset` to every sample of each
+    data item the structure applies to (see `containers.Structure.maps`), after the
+    projection and the metadata, so the offset covers the whole map and gets neither
+    the beam nor the prefactor.
+
+    Parameters
+    ----------
+    offset : float
+        The offset.
+        Units: data units
+    xyz : tuple[jax.Array, jax.Array, jax.Array, float, float]
+        Coordinte grid to calculate model on.
+        See `containers.Model.xyz` for details.
+
+    Returns
+    -------
+    model : jax.Array
+        Zeros with the shape of the integrated grid.
+    """
+    _ = offset
+    return jnp.zeros((xyz[0].shape[0], xyz[1].shape[1]))
+
+
 N_PAR_NONPARA_POWER = len(inspect.signature(nonpara_power).parameters) - 1
+N_PAR_OFFSET = len(inspect.signature(offset).parameters) - 1
 N_NONPARA_POWER = _get_nonpara(inspect.signature(nonpara_power))
 
 # Make a convenience mapping
@@ -1607,6 +1638,7 @@ STRUCT_FUNCS = {
     "qso": qso,
     "sph_isobeta": sph_isobeta,
     "nonpara_power": nonpara_power,
+    "offset": offset,
 }
 STRUCT_N_PAR = {
     "a10": N_PAR_A10,
@@ -1627,6 +1659,7 @@ STRUCT_N_PAR = {
     "qso": N_PAR_QSO,
     "sph_isobeta": N_PAR_SPH_ISOBETA,
     "nonpara_power": N_PAR_NONPARA_POWER,
+    "offset": N_PAR_OFFSET,
 }
 STRUCT_N_NONPARA = {
     "nonpara_power": N_NONPARA_POWER,
@@ -1650,4 +1683,5 @@ STRUCT_STAGE = {
     "qso": 0,
     "sph_isobeta": 0,
     "nonpara_power": -1,
+    "offset": 2,
 }

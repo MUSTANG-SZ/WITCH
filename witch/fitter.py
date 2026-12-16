@@ -361,6 +361,7 @@ def _fit_names(metamodel: MetaModel) -> list[str]:
     Names of the parameters that are ever fit, in the order of `metamodel.parameters`.
     Array parameters (e.g. the bins of a nonparametric structure) are named once without
     their element index, so the names stay short enough for a path.
+    The offsets of all maps (`offset` structures) are named once.
     Tied parameters take the name from the last model, like `MetaModel.par_names`.
 
     Parameters
@@ -373,13 +374,14 @@ def _fit_names(metamodel: MetaModel) -> list[str]:
     names : list[str]
         The names of the fit parameters.
     """
-    names = {}
+    names, offset = {}, False
     for model, par_map in zip(metamodel.models, metamodel.parameter_map):
         idx = iter(par_map)
         for struct in model.structures:
             for par in struct.parameters:
                 for k in range(len(par.val)):
-                    names[next(idx)] = None if k else par.name
+                    names[next(idx)] = None if k or offset else par.name
+                offset |= struct.structure == "offset"
     fit = np.array(metamodel.to_fit_ever)
     return [names[i] for i in sorted(names) if fit[i] and names[i] is not None]
 
@@ -393,13 +395,14 @@ def get_outdir(cfg, metamodel, nonpara=False):
 
     name = ""
     if metamodel is not None:
+        # One offset per map would make the path very long, the model name says enough
+        names = [
+            "-".join(s.name for s in model.structures if s.structure != "offset")
+            for model in metamodel.models
+        ]
         name = "+".join(
-            [
-                model.name
-                + "_"
-                + "-".join([structure.name for structure in model.structures])
-                for model in metamodel.models
-            ]
+            f"{model.name}_{structs}" if structs else model.name
+            for model, structs in zip(metamodel.models, names)
         ) + ("_ns" * (not cfg["sub"]))
     # Keep fits to different data (e.g. M2 only vs M2+ACT) apart.
     # Use the config rather than metamodel.datasets, which only has this rank's datasets.

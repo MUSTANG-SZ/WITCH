@@ -52,8 +52,9 @@ def load_maps(
     dset_name : str
         Name of the dataset in the config.
     cfg : dict
-        The config. If `datasets.<dset_name>.zero_mean` is True (default) the
-        ivar weighted mean is subtracted from each map.
+        The config. If `datasets.<dset_name>.zero_mean` is True the ivar weighted
+        mean is subtracted from each map. It defaults to True unless the maps get
+        fitted offsets (`datasets.<dset_name>.offsets`), which replace it.
     fnames : list
         `(map, ivar)` file name pairs from `get_files`.
     comm : MPI.Intracomm
@@ -65,7 +66,8 @@ def load_maps(
     """
     map_names = [f[0] for f in fnames]
     ivar_names = [f[1] for f in fnames]
-    map_glob = cfg["datasets"][dset_name].get("glob", "*_map.fits")
+    dcfg = cfg["datasets"][dset_name]
+    map_glob = dcfg.get("glob", "*_map.fits")
     imaps = []
     for fname, iname in zip(map_names, ivar_names):
         name = os.path.basename(fname)[: (1 - len(map_glob))]
@@ -79,7 +81,7 @@ def load_maps(
         f: fits.HDUList = fits.open(iname)
         ivar = jnp.array(f[0].data.astype(float)).T  # type: ignore
         f.close()
-        if cfg["datasets"][dset_name].get("zero_mean", True):
+        if dcfg.get("zero_mean", not wu.fits_offsets(dcfg)):
             # Match the zero-mean convention of the other datasets, this is a cutout
             # so its mean is not zero. The mean is ivar weighted and ignores empty pixels.
             dat = dat - jnp.sum(dat * ivar) / jnp.sum(ivar)

@@ -38,6 +38,7 @@ ORDER = (
     "cylindrical_beta_2d",
     "mesa_2d",
     "gaussian",
+    "offset",
 )
 
 ORDER_DICT = {name: i for i, name in enumerate(ORDER)}

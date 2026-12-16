@@ -357,6 +357,7 @@ class NoiseCMBMap:
         ivar: jnp.ndarray,
         pix_deg: float,
         cmb_scale: float = 1.0,
+        mean_sigma: float = 0.0,
         **kwargs: Any,
     ) -> jnp.ndarray:
         """
@@ -374,6 +375,8 @@ class NoiseCMBMap:
             Pixel size in degrees (sign is ignored).
         cmb_scale : float, default: 1.0
             Multiplier on the CMB covariance.
+        mean_sigma : float, default: 0.0
+            Ignored, no mean is drawn. Taken so that `compute`'s kwargs can be passed.
         **kwargs
             Passed to `cmb_covariance`, e.g. `fwhm_arcmin` or `dl`.
         Returns
@@ -381,6 +384,7 @@ class NoiseCMBMap:
         noise : jax.Array
             A noise map with the shape of `dat`.
         """
+        _ = mean_sigma
         ivar = np.asarray(ivar, dtype=float).ravel()
         good = ivar > 0
         cov = cmb_scale * cmb_covariance(
