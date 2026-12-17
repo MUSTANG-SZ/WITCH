@@ -198,8 +198,9 @@ def process_tods(cfg, dataset, metamodel):
     for i, tod in enumerate(todvec.iter_data()):
         if sim:
             if cfg["wnoise"]:
+                # The +-1 sigma percentiles of the differences, which are sqrt(2) noisier
                 temp = jnp.percentile(
-                    jnp.diff(tod.data, axis=-1), jnp.array([33.0, 68.0]), axis=-1
+                    jnp.diff(tod.data, axis=-1), jnp.array([15.87, 84.13]), axis=-1
                 )
                 scale = (temp[1] - temp[0]) / jnp.sqrt(8)
                 # Each TOD needs its own key, otherwise TODs with the same shape

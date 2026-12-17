@@ -1,4 +1,7 @@
+from types import SimpleNamespace
+
 import jax.numpy as jnp
+import jitkasi.noise as jn
 import numpy as np
 import pytest
 from jax.tree_util import register_pytree_node_class
@@ -6,7 +9,7 @@ from jitkasi.group import Group
 from jitkasi.tod import TOD, TODVec
 from mpi4py import MPI
 
-from witch import core, fitting
+from witch import core, fitter, fitting
 from witch.containers import MetaModel
 from witch.dataset import DataSetData
 from witch.fitting import (
@@ -257,3 +260,29 @@ def test_errors_are_from_the_undamped_curvature(monkeypatch, chunked):
     cov = np.linalg.inv(_exponential_objective(fitted)[2])
     np.testing.assert_allclose(fitted.cov, cov, rtol=1e-6)
     np.testing.assert_allclose(fitted.errs, np.sqrt(np.diag(cov)), rtol=1e-6)
+
+
+def test_white_noise_sim_has_the_noise_of_the_data():
+    """With `wnoise` the simulated TODs have the white noise level of each detector's data."""
+    rng = np.random.default_rng(0)
+    sigma = np.geomspace(0.1, 10, 10)[:, None]
+    data = sigma * rng.standard_normal((10, 2000))
+    tod = TOD(jnp.asarray(data), jnp.zeros_like(data), jnp.zeros_like(data))
+    dataset = SimpleNamespace(
+        name="test",
+        datavec=TODVec([Group([tod])], MPI.COMM_WORLD),
+        info={},
+        noise_class=jn.NoiseSmoothedSVD,
+        noise_args=(),
+        noise_kwargs={"fwhm": 10.0},
+    )
+    metamodel = SimpleNamespace(
+        get_dataset_ind=lambda name: 0,
+        model_proj=lambda ind, i: jnp.zeros_like(data),
+    )
+
+    todvec = fitter.process_tods({"sim": True, "wnoise": True}, dataset, metamodel)
+
+    sim = np.asarray(next(todvec.iter_data()).data)
+    assert not np.allclose(sim, data)
+    np.testing.assert_allclose(np.std(sim / sigma), 1, rtol=0.05)
