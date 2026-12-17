@@ -4,3 +4,9 @@ paths:
 datasets:
   mustang2:
     ntods: 12
+cluster_model:
+  structures:
+    a10:
+      parameters:
+        alpha:
+          to_fit: True

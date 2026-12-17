@@ -427,11 +427,11 @@ model:
         gamma:
           value: .3081
         alpha:
-          value: 1.551
+          value: 1.051
         beta:
           value: 5.4905
         z:
-          value: 0.97
+          value: 0.451
     ps_gauss:
       structure: "gaussian"
       parameters:

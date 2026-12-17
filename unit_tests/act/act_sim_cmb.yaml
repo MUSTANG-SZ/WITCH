@@ -83,7 +83,7 @@ cluster_model:
         gamma:
           value: 0.3081
         alpha:
-          value: 1.551
+          value: 1.051
           to_fit: True
           priors: [0.3, 5.0]
         beta:

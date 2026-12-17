@@ -98,7 +98,7 @@ model:
           value: .3081
           to_fit: False 
         alpha: # Mid profile slope
-          value: 1.551
+          value: 1.051
           to_fit: True 
         beta: # Outer profile slope
           value: 5.4905

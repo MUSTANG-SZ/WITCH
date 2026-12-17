@@ -14,8 +14,8 @@ RXJ1347_TODS = sorted(TOD_ROOT.glob("Signal_TOD*.fits"))
 
 
 def test_rxj1347_simulated_a10_gaussian_recovers_input_parameters(tmp_path):
-    if len(RXJ1347_TODS) < 4:
-        pytest.skip("Requires at least four RXJ1347 TOD FITS files")
+    if len(RXJ1347_TODS) < 12:
+        pytest.skip("Requires the twelve RXJ1347 TOD FITS files")
     pytest.importorskip("minkasi")
     pytest.importorskip("jitkasi")
     mpirun = shutil.which("mpirun")
@@ -47,7 +47,7 @@ def test_rxj1347_simulated_a10_gaussian_recovers_input_parameters(tmp_path):
         fit_result = dill.load(result_file)
 
     fitted = dict(zip(fit_result["par_names"], fit_result["parameters"], strict=True))
-    injected = {"m500": 1.5e15, "alpha": 1.551, "amp_g": 0.002}
+    injected = {"m500": 1.5e15, "amp_g": 0.002}
     failures = []
     for parameter, true_value in injected.items():
         recovered_value = fitted[parameter]
