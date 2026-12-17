@@ -1,5 +1,4 @@
 import os
-from importlib import import_module
 from typing import Optional
 
 import aplpy
@@ -13,7 +12,7 @@ from astropy.io import fits
 from matplotlib.colors import ListedColormap
 
 from .fitter import load_config
-from .utils import get_da, get_nz, rad_to_arcsec
+from .utils import config_imports, get_da, get_nz, rad_to_arcsec
 
 here, this_filename = os.path.split(__file__)
 
@@ -114,15 +113,7 @@ def plot_cluster(
     cfg_path = root + "/" + "config.yaml"
     cfg = load_config({}, cfg_path)
     # Do imports
-    for module, name in cfg.get("imports", {}).items():
-        mod = import_module(module)
-        if isinstance(name, str):
-            locals()[name] = mod
-        elif isinstance(name, list):
-            for n in name:
-                locals()[n] = getattr(mod, n)
-        else:
-            raise TypeError("Expect import name to be a string or a list")
+    globals().update(config_imports(cfg))
 
     res_path = (
         root

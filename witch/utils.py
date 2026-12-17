@@ -3,8 +3,10 @@ A set of utility functions and constants used for unit conversions
 and cosmology as well as some generically useful math functions.
 """
 
+import os
 from functools import partial
-from typing import Sequence
+from importlib import import_module
+from typing import Any, Sequence
 
 import jax
 import jax.numpy as jnp
@@ -654,6 +656,56 @@ def bin_map(
     rs = np.arange(0, np.amax(rad), pixsize)
     bin1d, var1d = radial_bin(data, rad, np.append(rs, np.inf))
     return rs, bin1d, var1d
+
+
+def config_imports(cfg: dict) -> dict[str, Any]:
+    """
+    Do the imports in a config's `imports` section, for evaluating its expressions.
+
+    Parameters
+    ----------
+    cfg : dict
+        The config. Each entry of `imports` maps a module to the name to give it, or to a
+        list of names to import from it.
+
+    Returns
+    -------
+    names : dict[str, Any]
+        The imported objects by name.
+
+    Raises
+    ------
+    TypeError
+        If an entry is neither a string nor a list.
+    """
+    names = {}
+    for module, name in cfg.get("imports", {}).items():
+        mod = import_module(module)
+        if isinstance(name, str):
+            names[name] = mod
+        elif isinstance(name, list):
+            names |= {n: getattr(mod, n) for n in name}
+        else:
+            raise TypeError("Expect import name to be a string or a list")
+    return names
+
+
+def get_outroot(cfg: dict) -> str:
+    """
+    Root directory of the outputs: `paths.outroot`, relative to `$WITCH_OUTROOT`.
+
+    Parameters
+    ----------
+    cfg : dict
+        The config.
+
+    Returns
+    -------
+    outroot : str
+        The directory, relative paths are in the home directory without `$WITCH_OUTROOT`.
+    """
+    root = os.environ.get("WITCH_OUTROOT", os.path.expanduser("~"))
+    return os.path.join(root, cfg["paths"]["outroot"])
 
 
 def fits_offsets(dset_cfg: dict) -> bool:

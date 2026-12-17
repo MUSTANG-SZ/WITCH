@@ -18,6 +18,24 @@ Geometry = tuple[tuple[int, ...], object]
 NEIGHBOURS = [(dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if (dy, dx) != (0, 0)]
 
 
+def bundle_tile(bundle: Mapping[str, Any]) -> Geometry:
+    """
+    The cluster tile of a covariance bundle.
+
+    Parameters
+    ----------
+    bundle : Mapping[str, Any]
+        From `bundle.make_covariance` or `numpy.load`, also one of the original pipeline.
+
+    Returns
+    -------
+    tile : Geometry
+        `(shape, wcs)` of the tile.
+    """
+    shape = tuple(int(n) for n in bundle["shape"])
+    return shape, wcsutils.WCS(fits.Header.fromstring(str(bundle["wcs_header"])))
+
+
 @dataclass(frozen=True)
 class Layout:
     """
@@ -67,8 +85,7 @@ class Layout:
         layout : Layout
             The layout, including background tiles that were dropped by the KS test.
         """
-        shape = tuple(int(n) for n in bundle["shape"])
-        wcs = wcsutils.WCS(fits.Header.fromstring(str(bundle["wcs_header"])))
+        shape, wcs = bundle_tile(bundle)
         centres = np.deg2rad(np.asarray(bundle["background"])[:, ::-1]).T
         steps = np.rint(enmap.sky2pix(shape, wcs, centres).T) - np.array(shape) // 2
         return cls(

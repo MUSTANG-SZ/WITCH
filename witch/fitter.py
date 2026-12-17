@@ -25,6 +25,7 @@ import yaml
 from mpi4py import MPI
 from typing_extensions import Any, Unpack
 
+from . import utils as wu
 from .containers import MetaModel, Model_xfer
 from .containers.metamodel import _compute_metadata_map, _compute_par_map_and_pars
 from .fitting import run_lmfit, run_mcmc
@@ -377,12 +378,6 @@ def _fit_names(metamodel: MetaModel) -> list[str]:
 
 
 def get_outdir(cfg, metamodel, nonpara=False):
-    outroot = cfg["paths"]["outroot"]
-    if not os.path.isabs(outroot):
-        outroot = os.path.join(
-            os.environ.get("WITCH_OUTROOT", os.environ["HOME"]), outroot
-        )
-
     name = ""
     if metamodel is not None:
         # One offset per map would make the path very long, the model name says enough
@@ -397,7 +392,7 @@ def get_outdir(cfg, metamodel, nonpara=False):
     # Keep fits to different data (e.g. M2 only vs M2+ACT) apart.
     # Use the config rather than metamodel.datasets, which only has this rank's datasets.
     dsets = "+".join(cfg.get("datasets", {}).keys())
-    outdir = os.path.join(outroot, cfg["name"], dsets, name)
+    outdir = os.path.join(wu.get_outroot(cfg), cfg["name"], dsets, name)
 
     if "subdir" in cfg["paths"]:
         outdir = os.path.join(outdir, cfg["paths"]["subdir"])

@@ -6,7 +6,6 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from functools import cached_property
-from importlib import import_module
 from typing import Self
 
 import dill
@@ -19,6 +18,7 @@ from typing_extensions import Self
 
 from .. import core
 from .. import grid as wg
+from .. import utils as wu
 from .base import Parameter, Structure
 
 
@@ -626,15 +626,7 @@ class Model:
             The model described by the config.
         """
         # Do imports
-        for module, name in cfg.get("imports", {}).items():
-            mod = import_module(module)
-            if isinstance(name, str):
-                globals()[name] = mod
-            elif isinstance(name, list):
-                for n in name:
-                    globals()[n] = getattr(mod, n)
-            else:
-                raise TypeError("Expect import name to be a string or a list")
+        globals().update(wu.config_imports(cfg))
 
         # Load constants
         constants = {

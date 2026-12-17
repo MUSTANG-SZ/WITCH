@@ -314,6 +314,51 @@ datasets:
     npass: 1 # How many passes of mapmaking to run
 ```
 
+#### ACT maps in several bands
+
+An ACT dataset can hold several frequency bands that are fit together with their measured cross-band covariance.
+List them in `bands` instead of setting `beam`, `prefactor` and the file globs for the dataset.
+Every band spells out all of its settings, nothing is shared between them:
+
+```yaml
+datasets:
+  act:
+    # The covariance bundle to use, null makes one from the maps below (needs pixell)
+    cov_bundle: null
+    # How to make it, see witch.covariance.Settings. Not used if cov_bundle is set
+    covariance:
+      width: 2.0 # Size of the cluster tile in degrees, centered on coords by default
+      background: auto # The tiles around the cluster, or a list of {ra, dec}
+      exclude: [] # Automatic tiles to leave out, e.g. [E, NW]
+    bands:
+      act_f090:
+        # Relative to paths.maps. The maps have to cover the cluster and background tiles
+        map: "pa5_f090/coadd_map_srcfree.fits"
+        ivar: "pa5_f090/coadd_ivar.fits"
+        beam: {fwhm1: "122", amp1: 1.0, fwhm2: "122", amp2: 0.0}
+        prefactor: "float(wu.get_da(cfg['constants']['z'])*wu.y2K_CMB(97e9, cfg['constants']['Te'])*wu.XMpc/wu.me)*1e6"
+      act_f150:
+        map: "pa4_f150/coadd_map_srcfree.fits"
+        ivar: "pa4_f150/coadd_ivar.fits"
+        beam: {fwhm1: "84", amp1: 1.0, fwhm2: "84", amp2: 0.0}
+        prefactor: "float(wu.get_da(cfg['constants']['z'])*wu.y2K_CMB(149e9, cfg['constants']['Te'])*wu.XMpc/wu.me)*1e6"
+    noise:
+      class: "wn.NoiseMapCov" # witch.noise
+      args: "[]"
+      kwargs: "{'path': cfg['datasets']['act']['cov_bundle'], 'bands': 'self.name'}"
+    funcs: ... # The functions in witch.external.act_map.funcs, as for any ACT dataset
+```
+
+A band can also have `splits` (a list of `{map, ivar}`), `instrument`, `array`, `freq`, `scan` and `whiten`, which some
+covariance settings need. If you use a `cov_bundle` made elsewhere the names of the bands have to be the ones in it.
+To drop a band that is in your `base` set it to null.
+A joint needlet map (`joint_map`) is at one frequency, so set `joint_map.band` to the band to map with the TODs.
+
+The maps are cut to the cluster tile of the bundle, so the model grid (`coords.r_map`) should cover that tile.
+A bundle made by `WITCH` is saved in `outroot/name/covariance` and reused as long as the maps and settings are the same.
+**Look at the plot of the tiles that is saved next to it**: background tiles with dust or other clusters in them bias the
+covariance, and no automatic test finds all of them. `notebooks/act_covariance.ipynb` shows how to check the tiles and the noise level.
+
 This can be saved to a file somewhere, for conveniences sake lets assume the file is called `base.yaml`.
 Now we are ready a write a downstream configuration file.
 

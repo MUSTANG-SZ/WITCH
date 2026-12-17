@@ -13,6 +13,7 @@ from pixell import enmap
 
 from witch.containers import MetaModel
 from witch.dataset import DataSet
+from witch.external.act_map.bands import joint_map_band
 from witch.external.minkasi.funcs import model_on_skymap
 from witch.external.minkasi.utils import minkasi_comm, to_minkasi
 from witch.fitter import print_once
@@ -229,11 +230,16 @@ def _write(skymap: minkasi.maps.SkyMap, data: NDArray, path: str, comm: MPI.Intr
 
 
 def act_pairs(
-    datasets: tuple[DataSet, ...], metamodel: MetaModel, comm: MPI.Intracomm, kind: str
+    datasets: tuple[DataSet, ...],
+    metamodel: MetaModel,
+    comm: MPI.Intracomm,
+    kind: str,
+    bands: dict[str, str | None],
 ) -> list[tuple[enmap.ndmap, enmap.ndmap]]:
     """
     (map, ivar) of every map dataset on every rank, holding what `kind` maps (see _project), gathered to all ranks
-    (the ACT term is computed on each).
+    (the ACT term is computed on each). The mapper coadds them with one unit conversion, so they have to be at one
+    frequency: splits, or the one band that `bands` picks from a dataset with several.
     Parameters
     ----------
     datasets : tuple[DataSet, ...]
@@ -244,6 +250,8 @@ def act_pairs(
         Communicator spanning all datasets.
     kind : str
         "signal", "residual" or "model".
+    bands : dict[str, str | None]
+        The name of the map to use from each dataset, None for all of its maps.
     Returns
     -------
     list[tuple[enmap.ndmap, enmap.ndmap]]
@@ -254,6 +262,8 @@ def act_pairs(
         if ds.mode != "map":
             continue
         for i, imap in enumerate(ds.datavec.iter_solutions()):
+            if bands.get(ds.name) not in (None, imap.name):
+                continue
             dat = _project(ds, i, np.asarray(imap.data), metamodel, kind)
             # WITCH maps are (x, y) = FITS transposed; send plain arrays and the header string
             local.append(
@@ -320,7 +330,8 @@ def joint_post_fit(
     onto the joint map's pixels if they differ). joint_map.detrend (default True) removes the per-detector
     polynomial drifts from what is mapped from TODs, as the standalone mapper does (see _tod_input). With ACT maps
     the needlet pixel is set from them (needlet_pixsize, overriding joint_map.options.pixsize): it only sets the
-    joint map's resolution.
+    joint map's resolution. joint_map.band names the band to use from an ACT dataset with several (see
+    witch.external.act_map.bands), the others are left out of the joint map.
     Parameters
     ----------
     datasets : tuple[DataSet, ...]
@@ -369,6 +380,7 @@ def joint_post_fit(
     if "model" in kinds and len(metamodel.models) == 0:
         raise ValueError("joint_map.maps has model but there is no model")
     detrend = jcfg.get("detrend", True)  # as minkasi.tods.io.read_tods, see _tod_input
+    bands = {name: joint_map_band(name, cfg) for name in targets}
     datasets = reduce_ds(datasets, targets=targets)
     out = {}
     odir = os.path.join(outdir, method)
@@ -379,7 +391,7 @@ def joint_post_fit(
         # residual goes through the same mapper. model = signal - residual is then the model as it sits in the
         # signal map, whatever the (data dependent) filtering of the finite PCG/CG.
         first = "residual" if set(kinds) == {"residual"} else "signal"
-        pairs = act_pairs(datasets, metamodel, comm, first)
+        pairs = act_pairs(datasets, metamodel, comm, first, bands)
         over = dict(jcfg.get("options", {}))
         if pairs:  # the ACT pixels set the needlet pixel (see needlet_pixsize)
             pixsize = needlet_pixsize(pairs)
@@ -407,7 +419,7 @@ def joint_post_fit(
             if first == "signal" and {"residual", "model"} & set(kinds):
                 out["residual"] = mapper.remap(
                     m2_data(datasets, metamodel, "residual", detrend),
-                    act_pairs(datasets, metamodel, comm, "residual"),
+                    act_pairs(datasets, metamodel, comm, "residual", bands),
                     os.path.join(odir, "residual"),
                 )
             if "model" in kinds:

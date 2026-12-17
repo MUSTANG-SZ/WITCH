@@ -921,7 +921,8 @@ def settings_json(bands: Sequence[Band], settings: Settings) -> str:
 
 def save_bundle(path: str | Path, bundle: Mapping[str, Any]) -> None:
     """
-    Write a bundle from `make_covariance` to an `.npz` file.
+    Write a bundle from `make_covariance` to an `.npz` file. The file appears once it is
+    complete, so jobs that share a bundle never read half of it.
 
     Parameters
     ----------
@@ -931,7 +932,10 @@ def save_bundle(path: str | Path, bundle: Mapping[str, Any]) -> None:
         The bundle.
     """
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    np.savez(path, **bundle)
+    partial = f"{path}.{os.getpid()}.part"
+    with open(partial, "wb") as f:
+        np.savez(f, **bundle)
+    os.replace(partial, path)
 
 
 def reusable(path: str | Path, bands: Sequence[Band], settings: Settings) -> bool:
@@ -1010,8 +1014,8 @@ def check_covariance(
 
 def check_bundle(bundle: Mapping[str, Any], verbose: bool = True) -> bool:
     """
-    Check a bundle's `cov` (required to pass) and report on `signal_cov` and `noise_cov`, which
-    are unsmoothed estimates and need not be positive definite.
+    Check a bundle's `cov` (required to pass) and report on `signal_cov` and `noise_cov` if it
+    has a noise estimate. Those are unsmoothed and need not be positive definite.
 
     Parameters
     ----------
@@ -1026,10 +1030,14 @@ def check_bundle(bundle: Mapping[str, Any], verbose: bool = True) -> bool:
         Whether `cov` passes.
     """
     passed, report = check_covariance("cov", np.asarray(bundle["cov"]))
-    reports = [report] + [
-        check_covariance(k, np.asarray(bundle[k]), False)[1]
-        for k in ("signal_cov", "noise_cov")
-    ]
+    reports = [report]
+    if np.any(bundle["noise_cov"]):
+        reports += [
+            check_covariance(k, np.asarray(bundle[k]), False)[1]
+            for k in ("signal_cov", "noise_cov")
+        ]
+    else:
+        reports.append("No noise estimate (no splits), signal_cov is the total")
     if verbose:
         print("\n".join(reports))
     return passed
