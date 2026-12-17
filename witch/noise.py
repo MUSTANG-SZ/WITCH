@@ -600,20 +600,24 @@ class NoiseMapCov:
     The covariance $C_{ab}(k)$ of every pair of bands comes from the ACT/SO covariance pipeline,
     see `read_cov_bundle`. The bands are the maps of one jitkasi `Group`, in the order of `bands`,
     and must be on exactly the bundle's tile. With the residual $r_a$ of band $a$ and the bundle's
-    window $w$, $d_a(k) = F(w r_a)(k) / \sqrt{\langle w^2 \rangle}$ and
+    window $w$, $d_a(k) = F(w r_a)(k)$ and
 
     $$
     \chi^2 = \sum_k d(k)^\dagger C(k)^{-1} d(k), \qquad
-    N^{-1} r = w \, \mathrm{Re}\left[n_{pix} F^{-1}\left(C^{-1} F(w r)\right)\right] / \langle w^2 \rangle,
+    N^{-1} r = w \, \mathrm{Re}\left[n_{pix} F^{-1}\left(C^{-1} F(w r)\right)\right],
     $$
 
-    with $F$ the unnormalised FFT. Each band's map offset can be marginalised over with a prior of
+    with $F$ the unnormalised FFT. There is no $1 / \langle w^2 \rangle$ as in the covariance: that
+    corrects the power of noise that fills the tile for the taper, but a source in the middle of the
+    tile loses nothing to it, so it would make errors too small by $\langle w^2 \rangle^{1/2}$
+    (white noise would weigh pixels by more than its inverse variance). The degrees of freedom
+    of $\chi^2$ are then $n \sum w^2$ for $n$ bands rather than the number of pixels. Each band's map offset can be marginalised over with a prior of
     width `mean_sigma`, applied with the Woodbury identity. This is a registered pytree.
 
     Attributes
     ----------
     kernel : jax.Array
-        $n_{pix} C(k)^{-1} / \langle w^2 \rangle$ on the `rfft2` half plane, shape
+        $n_{pix} C(k)^{-1}$ on the `rfft2` half plane, shape
         `(n, n, nx, ny // 2 + 1)`. A child of the pytree.
     window : jax.Array
         The apodisation window $w$, shape `(nx, ny)`. A child of the pytree.
@@ -771,7 +775,7 @@ class NoiseMapCov:
         cinv = np.moveaxis(np.linalg.inv(cov_k), (-2, -1), (0, 1))
         cinv = (cinv + np.conj(np.swapaxes(cinv, 0, 1))) / 2
         shape = tuple(int(s) for s in window.shape)
-        kernel = cinv[..., : shape[1] // 2 + 1] * window.size / np.mean(window**2)
+        kernel = cinv[..., : shape[1] // 2 + 1] * window.size
         noise = cls(jnp.asarray(kernel), jnp.asarray(window), None, None, shape)
         if mean_sigma == 0:
             return noise

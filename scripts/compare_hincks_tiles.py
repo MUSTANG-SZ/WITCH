@@ -70,7 +70,8 @@ class Fitter:
     """
 
     def __init__(self, tile, ra, dec, window):
-        self.window = window / np.sqrt(np.mean(window**2))
+        self.window = window  # not normalised, see `witch.noise.NoiseMapCov`
+        self.neff = np.sum(window**2)
         self.data = tile
         self.ra0, self.dec0 = ra.mean(), dec.mean()
         self.cos = np.cos(np.deg2rad(self.dec0))
@@ -269,7 +270,7 @@ def main() -> None:
                 p2, e2, chi2 = alt
         result[name] = {
             "W": chi1 - chi2,
-            "chi2r": chi2 / (tile.size - 22),
+            "chi2r": chi2 / (fitter.neff - 22),
             "par": dict(zip(NAMES, p2)),
             "err": dict(zip(NAMES, e2)),
         }
@@ -278,7 +279,7 @@ def main() -> None:
             for k in ("mesa_A", "A401_A", "A399_A", "A401_beta", "l0", "w0")
         }
         print(
-            f"{name:24s} {chi2 / (tile.size - 22):6.3f} {chi1 - chi2:6.1f}  "
+            f"{name:24s} {chi2 / (fitter.neff - 22):6.3f} {chi1 - chi2:6.1f}  "
             + "  ".join(v.values()),
             flush=True,
         )

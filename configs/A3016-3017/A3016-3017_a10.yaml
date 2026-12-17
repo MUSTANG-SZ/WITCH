@@ -1,0 +1,122 @@
+# A3016-A3017 (z = 0.2195) in ACT DR6v2 pa5 f090 and pa4 f150, fit together with their cross-band covariance.
+# Both clusters are A10 profiles with only the masses free. scripts/check_act_bands_fit.py runs the checks on it.
+name: A3016-3017_a10
+fit: True
+n_rounds: 1
+
+constants:
+  Te: 7.09 # keV, only for the relativistic SZ correction
+  z: 0.2195
+
+paths:
+  maps: /home/jorlo/dev/Noise-Covariance-Modification-for-WITCH/ACT_splits+coadds
+  outroot: ""
+
+# Centred on A3017
+coords:
+  r_map: "66*60."
+  dr: "30."
+  x0: "Angle('2:25:52.6 hours').to(u.radian).value"
+  y0: "Angle('-41:54:56.2536 degrees').to(u.radian).value"
+
+datasets:
+  act:
+    cov_bundle: null # Made by WITCH from the tiles below
+    covariance:
+      ra: 36.342
+      dec: -42.008
+      background:
+        - {ra: 34.292, dec: -40.983}
+        - {ra: 34.292, dec: -43.033}
+        - {ra: 38.392, dec: -40.983}
+        - {ra: 38.392, dec: -43.033}
+    bands:
+      act_f090:
+        map: pa5_f090/act_cut_cmb_night_pa5_f090_3pass_4way_coadd_map_srcfree.fits
+        ivar: pa5_f090/act_cut_cmb_night_pa5_f090_3pass_4way_coadd_ivar.fits
+        splits:
+          - {map: pa5_f090/act_cut_cmb_night_pa5_f090_3pass_4way_set0_map_srcfree.fits, ivar: pa5_f090/act_cut_cmb_night_pa5_f090_3pass_4way_set0_ivar.fits}
+          - {map: pa5_f090/act_cut_cmb_night_pa5_f090_3pass_4way_set1_map_srcfree.fits, ivar: pa5_f090/act_cut_cmb_night_pa5_f090_3pass_4way_set1_ivar.fits}
+          - {map: pa5_f090/act_cut_cmb_night_pa5_f090_3pass_4way_set2_map_srcfree.fits, ivar: pa5_f090/act_cut_cmb_night_pa5_f090_3pass_4way_set2_ivar.fits}
+          - {map: pa5_f090/act_cut_cmb_night_pa5_f090_3pass_4way_set3_map_srcfree.fits, ivar: pa5_f090/act_cut_cmb_night_pa5_f090_3pass_4way_set3_ivar.fits}
+        beam: {fwhm1: "122", amp1: 1.0, fwhm2: "122", amp2: 0.0}
+        # 97.7 GHz has the SZ response of the pa5 f090 passband between 70 and 130 GHz
+        prefactor: "float(wu.get_da(cfg['constants']['z'])*wu.y2K_CMB(97.7e9, cfg['constants']['Te'])*wu.XMpc/wu.me)*1e6"
+        instrument: act
+        array: pa5
+        freq: 98
+        scan: dr6v2
+      act_f150:
+        map: pa4_f150/act_cut_cmb_night_pa4_f150_3pass_4way_coadd_map_srcfree.fits
+        ivar: pa4_f150/act_cut_cmb_night_pa4_f150_3pass_4way_coadd_ivar.fits
+        splits:
+          - {map: pa4_f150/act_cut_cmb_night_pa4_f150_3pass_4way_set0_map_srcfree.fits, ivar: pa4_f150/act_cut_cmb_night_pa4_f150_3pass_4way_set0_ivar.fits}
+          - {map: pa4_f150/act_cut_cmb_night_pa4_f150_3pass_4way_set1_map_srcfree.fits, ivar: pa4_f150/act_cut_cmb_night_pa4_f150_3pass_4way_set1_ivar.fits}
+          - {map: pa4_f150/act_cut_cmb_night_pa4_f150_3pass_4way_set2_map_srcfree.fits, ivar: pa4_f150/act_cut_cmb_night_pa4_f150_3pass_4way_set2_ivar.fits}
+          - {map: pa4_f150/act_cut_cmb_night_pa4_f150_3pass_4way_set3_map_srcfree.fits, ivar: pa4_f150/act_cut_cmb_night_pa4_f150_3pass_4way_set3_ivar.fits}
+        beam: {fwhm1: "84", amp1: 1.0, fwhm2: "84", amp2: 0.0}
+        # 149.7 GHz has the SZ response of the pa4 f150 passband between 110 and 190 GHz
+        prefactor: "float(wu.get_da(cfg['constants']['z'])*wu.y2K_CMB(149.7e9, cfg['constants']['Te'])*wu.XMpc/wu.me)*1e6"
+        instrument: act
+        array: pa4
+        freq: 150
+        scan: dr6v2
+    noise:
+      class: "wn.NoiseMapCov"
+      args: "[]"
+      kwargs: "{'path': cfg['datasets']['act']['cov_bundle'], 'bands': 'self.name'}"
+    funcs:
+      get_files: "amf.get_files"
+      load: "amf.load_maps"
+      get_info: "amf.get_info"
+      make_metadata: "amf.make_metadata"
+      preproc: "amf.preproc"
+      postproc: "amf.postproc"
+      postfit: "amf.postfit"
+
+# Arnaud+2010 universal pressure profile: P0 = 8.403 h70^-3/2, alpha = 1.051
+model:
+  structures:
+    a3017:
+      structure: "a10"
+      parameters:
+        dx_1: {value: 0.0}
+        dy_1: {value: 0.0}
+        dz_1: {value: 0.0}
+        theta: {value: 0.0}
+        P0: {value: "8.403*wu.h70**-1.5"}
+        c500: {value: 1.177}
+        m500: {value: "3.0e14", to_fit: True}
+        gamma: {value: 0.3081}
+        alpha: {value: 1.051}
+        beta: {value: 5.4905}
+        z: {value: 0.2195}
+    # At RA, Dec = 36.342, -42.008. The offsets are in arcsec on the sky, so RA has a cos(Dec)
+    a3016:
+      structure: "a10"
+      parameters:
+        dx_2: {value: -340.7}
+        dy_2: {value: -332.5}
+        dz_2: {value: 0.0}
+        theta_2: {value: 0.0}
+        P0_2: {value: "8.403*wu.h70**-1.5"}
+        c500_2: {value: 1.177}
+        m500_2: {value: "1.2e14", to_fit: True}
+        gamma_2: {value: 0.3081}
+        alpha_2: {value: 1.051}
+        beta_2: {value: 5.4905}
+        z_2: {value: 0.2195}
+
+metamodel:
+  models:
+    - model
+
+fitting:
+  maxiter: 20
+  chitol: 1e-5
+
+imports:
+  astropy.units: u
+  astropy.coordinates: [Angle]
+  witch.noise: wn
+  witch.external.act_map.funcs: amf

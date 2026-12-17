@@ -65,7 +65,7 @@ def chi2(noise: NoiseMapCov, maps: tuple[jax.Array, ...]) -> float:
 
 def fourier_chi2(bundle: Path, resid: np.ndarray) -> float:
     """
-    The pipeline's chi2 = sum_k d^H C^-1 d, straight from the bundle in its FITS layout.
+    chi2 = sum_k d^H C^-1 d with d = F(window * resid), straight from the bundle in its FITS layout.
 
     Parameters
     ----------
@@ -82,7 +82,7 @@ def fourier_chi2(bundle: Path, resid: np.ndarray) -> float:
     with np.load(bundle) as b:
         ff, w = b["flux_factor"], b["window"]
         cov = b["cov"] / np.multiply.outer(ff, ff)[:, :, None, None]
-    d = np.moveaxis(np.fft.fft2(w * resid), 0, -1) / np.sqrt(np.mean(w**2))
+    d = np.moveaxis(np.fft.fft2(w * resid), 0, -1)
     cinv = np.linalg.inv(np.moveaxis(cov, (0, 1), (-2, -1)))
     return float(np.einsum("...i,...ij,...j", d.conj(), cinv, d).real.sum())
 
@@ -180,8 +180,9 @@ def main() -> None:
     # Mean chi2/dof with its error, and the scatter of chi2/dof over the draws. Any model with
     # the right auto spectra has E[chi2] = dof, dropping the cross-band terms only shows in
     # the scatter, by about sqrt(mean(1 + |coherence|^2)) for two bands
-    for key, dof in [("joint", len(names) * npix), ("diag", len(names) * npix)] + [
-        (n, npix) for n in names
+    dof_band = float(np.sum(window**2))
+    for key, dof in [(k, len(names) * dof_band) for k in ("joint", "diag")] + [
+        (n, dof_band) for n in names
     ]:
         vals = np.array(res[key]) / dof
         summary[f"chi2_dof_{key}"] = {
@@ -252,7 +253,7 @@ def main() -> None:
         ax[i].set_title(f"draw 0, {n} [uK]")
         fig.colorbar(im, ax=ax[i])
     for key in ["joint", "diag"] + names:
-        dof = npix * (len(names) if key in ("joint", "diag") else 1)
+        dof = dof_band * (len(names) if key in ("joint", "diag") else 1)
         ax[-1].hist(np.array(res[key]) / dof, bins=15, histtype="step", label=key)
     ax[-1].set(xlabel=r"$\chi^2$/dof", title="draws from the joint C")
     ax[-1].legend(fontsize=8)

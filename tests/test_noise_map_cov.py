@@ -137,7 +137,7 @@ def bundle(tmp_path: Path) -> Path:
 
 def _chi2_ref(cov: np.ndarray, window: np.ndarray, resid: np.ndarray) -> float:
     """
-    The Fourier sum chi2 = sum_k d^H C^-1 d of the covariance pipeline, in the FITS layout.
+    The Fourier sum chi2 = sum_k d^H C^-1 d with d = F(window * resid), in the FITS layout.
 
     Parameters
     ----------
@@ -153,7 +153,7 @@ def _chi2_ref(cov: np.ndarray, window: np.ndarray, resid: np.ndarray) -> float:
     chi2 : float
         The chi-squared.
     """
-    d = np.moveaxis(np.fft.fft2(window * resid), 0, -1) / np.sqrt(np.mean(window**2))
+    d = np.moveaxis(np.fft.fft2(window * resid), 0, -1)
     cinv = np.linalg.inv(np.moveaxis(cov, (0, 1), (-2, -1)))
     return float(np.einsum("...i,...ij,...j", d.conj(), cinv, d).real.sum())
 
@@ -211,14 +211,14 @@ def test_read_cov_bundle(bundle: Path) -> None:
 
 
 def test_white_noise_weights(tmp_path: Path) -> None:
-    """A white covariance s2 * npix reduces to the weights w^2 / (s2 mean(w^2))."""
+    """A white covariance s2 * npix reduces to inverse variance weights times w^2."""
     s2, window = 2.5, _window()
     cov = s2 * np.prod(SHAPE) * np.ones((1, 1) + SHAPE, dtype=complex)
     path = _write_bundle(tmp_path, cov, window, flux=(1.0,))
     (filt,) = NoiseMapCov.compute(_maps(1), str(path), mean_sigma=0.0).apply_noise(
         (jnp.ones(SHAPE[::-1]),)
     )
-    want = window.T**2 / (s2 * np.mean(window**2))
+    want = window.T**2 / s2
     np.testing.assert_allclose(np.asarray(filt), want, rtol=1e-10, atol=1e-14)
 
 
@@ -301,7 +301,7 @@ def test_offsets_marginalised(bundle: Path) -> None:
 
 
 def test_sample_statistics(bundle: Path) -> None:
-    """Draws have the bundle's covariance (periodic chi2 = n npix) and chi2/dof ~ 1 with the window."""
+    """Draws have the bundle's covariance (periodic chi2 = n npix) and chi2 ~ n sum(w^2) with the window."""
     nsim, npix = 200, np.prod(SHAPE)
     cov = _cov()
     cinv = np.linalg.inv(np.moveaxis(cov, (0, 1), (-2, -1)))
@@ -318,7 +318,23 @@ def test_sample_statistics(bundle: Path) -> None:
     assert np.mean(periodic) / dof == pytest.approx(
         1.0, abs=4 * np.sqrt(4 / dof / nsim)
     )
-    assert np.mean(windowed) / dof == pytest.approx(1.0, abs=0.03)
+    dof_windowed = 2 * np.sum(_window() ** 2)
+    assert np.mean(windowed) / dof_windowed == pytest.approx(1.0, abs=0.03)
+
+
+def test_reported_error_is_the_scatter(bundle: Path) -> None:
+    """The error of a source's amplitude from N^-1 is the scatter of the fits to noise with covariance C."""
+    noise = NoiseMapCov.compute(_maps(), str(bundle), mean_sigma=0.0)
+    cov, window = read_cov_bundle(bundle)
+    x, y = np.indices(window.shape)
+    r2 = (x - window.shape[0] // 2) ** 2 + (y - window.shape[1] // 2) ** 2
+    source = np.stack([np.exp(-r2 / (2 * s**2)) for s in (2.0, 1.5)])
+    filt = np.stack(noise.apply_noise(tuple(jnp.asarray(s) for s in source)))
+    info = np.sum(source * filt)  # the reported variance is 1 / info
+    # The fit is sum(filt * maps) / info, so its variance is filt^T C filt / info^2
+    ft = np.fft.fft2(filt) / window.size
+    var = np.einsum("axy,abxy,bxy", ft.conj(), cov, ft).real / info**2
+    assert np.sqrt(var * info) == pytest.approx(1.0, abs=0.02)
 
 
 def _wcs_header() -> fits.Header:
