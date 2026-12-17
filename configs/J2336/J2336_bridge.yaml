@@ -1,0 +1,110 @@
+# The cluster pair ACT-CL J2336.0-3210 and J2336.3-3206 in the ACT DR4+DR6 and Planck y-map of Coulton+2024, with
+# the '2gNFWsph + cyl-beta' model of Isopi+2025: two spherical gNFW with the outer slopes and amplitudes free, and a
+# cylindrical beta model bridge with its core radius and amplitude free. scripts/compare_bridge.py fits it with and
+# without the bridge. Make the cutouts with
+#   scripts/make_act_cutouts.py --around 354.049 -32.139 0.7 --product ilc_SZ_mask80_yy.fits <maps>/ilc_SZ_mask80_yy.fits
+# and a map of ones on the same pixels, since the y-map has no ivar.
+name: J2336
+fit: True
+n_rounds: 1
+
+constants:
+  z: 0.616
+
+paths:
+  maps: /home/jorlo/outputs/isopi_J2336
+  outroot: ""
+
+# Centred between the clusters
+coords:
+  r_map: "18*60."
+  dr: "10."
+  x0: "np.deg2rad(354.049)"
+  y0: "np.deg2rad(-32.139)"
+
+datasets:
+  acty:
+    cov_bundle: null
+    covariance:
+      width: 0.463 # 5 times the separation of the clusters
+      apod_pix: 6 # 11% of the tile, as Hincks+2022
+      # WITCH's default smoothing: the direct one of Hincks+2022 leaks large scale power to high ell on this small tile
+      # (chi2/dof 0.66 instead of 0.98)
+      smooth_method: relative
+      smooth_total_pix: 1.25
+    bands:
+      y:
+        map: ilc_SZ_mask80_yy.fits
+        ivar: ones.fits
+        beam: {fwhm1: "96", amp1: 1.0, fwhm2: "96", amp2: 0.0}
+        prefactor: "float(wu.get_da(cfg['constants']['z'])*wu.XMpc/wu.me)"
+    noise:
+      class: "wn.NoiseMapCov"
+      args: "[]"
+      kwargs: "{'path': cfg['datasets']['acty']['cov_bundle'], 'bands': 'self.name'}"
+    funcs:
+      get_files: "amf.get_files"
+      load: "amf.load_maps"
+      get_info: "amf.get_info"
+      make_metadata: "amf.make_metadata"
+      preproc: "amf.preproc"
+      postproc: "amf.postproc"
+      postfit: "amf.postfit"
+
+# Positions and R500 = 2.39 and 2.40 arcmin from Isopi+2025 Table 1, r_s = R500 / 1.81
+clusters:
+  structures:
+    c1:
+      structure: "gnfw_rs"
+      parameters:
+        dx_1: {value: "(354.016-354.049)*3600*np.cos(np.deg2rad(-32.139))"}
+        dy_1: {value: "(-32.176+32.139)*3600"}
+        dz_1: {value: 0.0}
+        P0_1: {value: 0.05, to_fit: True, priors: [0.0, 10.0]}
+        r_s_1: {value: "2.39*60/1.81"}
+        gamma_1: {value: 0.31}
+        alpha_1: {value: 1.33}
+        beta_1: {value: 4.0, to_fit: True, priors: [2.0, 15.0]}
+        z_1: {value: 0.613}
+    c2:
+      structure: "gnfw_rs"
+      parameters:
+        dx_2: {value: "(354.082-354.049)*3600*np.cos(np.deg2rad(-32.139))"}
+        dy_2: {value: "(-32.102+32.139)*3600"}
+        dz_2: {value: 0.0}
+        P0_2: {value: 0.05, to_fit: True, priors: [0.0, 10.0]}
+        r_s_2: {value: "2.40*60/1.81"}
+        gamma_2: {value: 0.31}
+        alpha_2: {value: 1.33}
+        beta_2: {value: 4.0, to_fit: True, priors: [2.0, 15.0]}
+        z_2: {value: 0.619}
+
+bridge:
+  structures:
+    cylinder:
+      structure: "cylindrical_beta"
+      parameters:
+        dx_b: {value: 0.0}
+        dy_b: {value: 0.0}
+        dz_b: {value: 0.0}
+        # Full length in arcsec, between the R500/2 points of the clusters on the line joining them
+        L: {value: "np.hypot(0.066*np.cos(np.deg2rad(32.139)), 0.074)*3600 - (2.39+2.40)/2*60"}
+        theta: {value: "np.arctan2(0.074, 0.066*np.cos(np.deg2rad(32.139)))"}
+        P0_b: {value: 0.001, to_fit: True, priors: [-1.0, 1.0]}
+        r_c: {value: 200.0, to_fit: True, priors: [10.0, 900.0]}
+        beta_b: {value: "4/3"}
+
+metamodel:
+  models:
+    - clusters
+    - bridge
+
+fitting:
+  maxiter: 100
+  chitol: 1e-5
+
+imports:
+  numpy: np
+  astropy.units: u
+  witch.noise: wn
+  witch.external.act_map.funcs: amf
