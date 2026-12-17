@@ -600,7 +600,7 @@ def _run_fit(
     if float(lmd) > 0:
         print_once(
             "WARNING: final lambda > 0, this round's fit has likely not converged. "
-            "The errors below are from the damped curvature and are underestimated."
+            "The parameters below are not at the minimum, so their errors can be off too."
         )
 
     print_once(metamodel)

@@ -147,6 +147,37 @@ def _success(
     return new_metamodel, new_grad, new_curve, new_delta_chisq, lmd
 
 
+def _set_errs(metamodel: MetaModel, curve: jax.Array) -> MetaModel:
+    """
+    Set the errors and covariance of a fit from the curvature at its final parameters.
+    The steps can't do this: the last one that was accepted may have been damped, and even a
+    little damping makes the errors of strongly correlated parameters much too small.
+
+    Parameters
+    ----------
+    metamodel : MetaModel
+        The metamodel with its final parameters.
+    curve : jax.Array
+        The undamped curvature matrix at those parameters.
+
+    Returns
+    -------
+    metamodel : MetaModel
+        The metamodel with its errors and covariance, 0 for parameters that are fixed or at
+        the edge of their prior.
+    """
+    _, to_fit = _prior_pars_fit(
+        metamodel.priors, metamodel.parameters, jnp.array(metamodel.to_fit)
+    )
+    full_cov = invscale(curve, do_invsafe=True)
+    return metamodel.update(
+        pars=metamodel.parameters,
+        errs=jnp.where(to_fit, jnp.sqrt(jnp.diag(full_cov)), 0),
+        cov=jnp.where(to_fit, full_cov, 0),
+        chisq=metamodel.chisq,
+    )
+
+
 def _metamodel_for_tod(metamodel: MetaModel, dataset_ind: int, group):
     """
     Copy of `metamodel` whose datasets only contain `group` (a group of TODs or maps).
@@ -312,22 +343,22 @@ def _run_lmfit_tod_chunks(
             invscale(curve_use.at[tf, :].get().at[:, tf].get(), do_invsafe=True),
             grad.at[tf].get(),
         )
-        new_pars, to_fit = _prior_pars_fit(
+        new_pars, _ = _prior_pars_fit(
             metamodel.priors,
             metamodel.parameters.at[tf].add(step),
             jnp.array(metamodel.to_fit),
         )
-        full_cov = invscale(curve_use, do_invsafe=True)
-        errs = jnp.where(to_fit, jnp.sqrt(jnp.diag(full_cov)), 0)
-        cov = jnp.where(to_fit, full_cov, 0)
         new_metamodel = copy(metamodel).update(
-            pars=new_pars, errs=errs, cov=cov, chisq=metamodel.chisq
+            pars=new_pars,
+            errs=metamodel.errs,
+            cov=metamodel.cov,
+            chisq=metamodel.chisq,
         )
         new_chisq, new_grad, new_curve = _tod_chunked_objective(
             new_metamodel, objectives
         )
         new_metamodel = copy(new_metamodel).update(
-            pars=new_pars, errs=errs, cov=cov, chisq=new_chisq
+            pars=new_pars, errs=metamodel.errs, cov=metamodel.cov, chisq=new_chisq
         )
         new_delta_chisq = jnp.astype(metamodel.chisq - new_metamodel.chisq, jnp.float32)
 
@@ -348,7 +379,7 @@ def _run_lmfit_tod_chunks(
         delta_chisq = jnp.where(stalled, 0.0, delta_chisq)
         iteration += 1
 
-    return metamodel, iteration, delta_chisq, lmd
+    return _set_errs(metamodel, curve), iteration, delta_chisq, lmd
 
 
 def run_lmfit(
@@ -417,24 +448,23 @@ def run_lmfit(
             invscale(curve_use.at[tf, :].get().at[:, tf].get(), do_invsafe=True),
             grad.at[tf].get(),
         )
-        new_pars, to_fit = _prior_pars_fit(
+        new_pars, _ = _prior_pars_fit(
             metamodel.priors,
             metamodel.parameters.at[tf].add(step),
             jnp.array(metamodel.to_fit),
         )
-        # Get errs
-        full_cov = invscale(curve_use, do_invsafe=True)
-        errs = jnp.where(to_fit, jnp.sqrt(jnp.diag(full_cov)), 0)
-        cov = jnp.where(to_fit, full_cov, 0)
         # Now lets get an updated model
         new_metamodel = copy(metamodel).update(
-            pars=new_pars, errs=errs, cov=cov, chisq=metamodel.chisq
+            pars=new_pars,
+            errs=metamodel.errs,
+            cov=metamodel.cov,
+            chisq=metamodel.chisq,
         )
         new_chisq, new_grad, new_curve = joint_objective(
             new_metamodel, True, True, True
         )
         new_metamodel = copy(new_metamodel).update(
-            pars=new_pars, errs=errs, cov=cov, chisq=new_chisq
+            pars=new_pars, errs=metamodel.errs, cov=metamodel.cov, chisq=new_chisq
         )
 
         new_delta_chisq = jnp.astype(metamodel.chisq - new_metamodel.chisq, jnp.float32)
@@ -468,13 +498,13 @@ def run_lmfit(
     metamodel = metamodel.update(
         pars=pars, errs=metamodel.errs, cov=metamodel.cov, chisq=chisq
     )
-    i, delta_chisq, lmd, metamodel, *_ = jax.lax.while_loop(
+    i, delta_chisq, lmd, metamodel, curve, _ = jax.lax.while_loop(
         _cond_func,
         _body_func,
         (0, jnp.astype(jnp.inf, jnp.float32), zero.copy(), metamodel, curve, grad),
     )
 
-    return metamodel, i, delta_chisq, lmd
+    return _set_errs(metamodel, curve), i, delta_chisq, lmd
 
 
 @partial(jax.jit, donate_argnums=(0, 1))

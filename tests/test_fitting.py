@@ -1,5 +1,7 @@
 import jax.numpy as jnp
 import numpy as np
+import pytest
+from jax.tree_util import register_pytree_node_class
 from jitkasi.group import Group
 from jitkasi.tod import TOD, TODVec
 from mpi4py import MPI
@@ -7,7 +9,11 @@ from mpi4py import MPI
 from witch import core, fitting
 from witch.containers import MetaModel
 from witch.dataset import DataSetData
-from witch.fitting import _run_lmfit_tod_chunks, _tod_chunked_objective
+from witch.fitting import (
+    _run_lmfit_tod_chunks,
+    _tod_chunked_objective,
+    run_lmfit,
+)
 from witch.utils import NullComm
 
 
@@ -195,3 +201,59 @@ def test_chunked_objective_shares_model_evaluation(tod_metamodel, monkeypatch):
     assert (n_shared, n_per_chunk) == (1, 3)
     for s, p in zip(shared, per_chunk):
         np.testing.assert_allclose(s, p, rtol=1e-12)
+
+
+@register_pytree_node_class
+class _Exponential:
+    """Metamodel stand-in: an exponential whose amplitude and decay rate are strongly correlated."""
+
+    datasets = ()
+    global_comm = NullComm()
+    to_fit = np.array([True, True])
+    priors = (jnp.full(2, -jnp.inf), jnp.full(2, jnp.inf))
+
+    def __init__(self, parameters, errs, cov, chisq):
+        self.update(parameters, errs, cov, chisq)
+
+    def update(self, pars, errs, cov, chisq):
+        self.parameters, self.errs, self.cov, self.chisq = pars, errs, cov, chisq
+        return self
+
+    def tree_flatten(self):
+        return (self.parameters, self.errs, self.cov, self.chisq), None
+
+    @classmethod
+    def tree_unflatten(cls, _, children):
+        return cls(*children)
+
+
+def _exponential_objective(metamodel, *_):
+    """chi2, -1/2 grad(chi2) and the curvature of `amp * exp(-rate * x)` fit to noiseless data."""
+    x = jnp.linspace(1.0, 2.0, 20)
+    amp, rate = metamodel.parameters
+    model = amp * jnp.exp(-rate * x)
+    jac = jnp.stack([model / amp, -x * model])
+    resid = 3 * jnp.exp(-2 * x) - model
+    return jnp.sum(resid**2), jac @ resid, jac @ jac.T
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+def test_errors_are_from_the_undamped_curvature(monkeypatch, chunked):
+    """
+    The errors are those of the curvature at the best fit, also if the last step was damped.
+    That happens from this start: the undamped step overshoots and the damped ones converge. The
+    errors of the last step would be 3.4 times too small.
+    """
+    monkeypatch.setattr(fitting, "joint_objective", _exponential_objective)
+    monkeypatch.setattr(fitting, "_tod_chunked_objective", _exponential_objective)
+    monkeypatch.setattr(fitting, "_make_tod_objectives", lambda metamodel: None)
+    start = _Exponential(
+        jnp.array([2.0, 2.4]), jnp.zeros(2), jnp.zeros((2, 2)), jnp.array(0.0)
+    )
+    run = _run_lmfit_tod_chunks if chunked else run_lmfit
+    fitted, _, _, lmd = run(start, 100, 1e-5)
+    assert lmd == 0
+    np.testing.assert_allclose(fitted.parameters, [3.0, 2.0], rtol=0.05)
+    cov = np.linalg.inv(_exponential_objective(fitted)[2])
+    np.testing.assert_allclose(fitted.cov, cov, rtol=1e-6)
+    np.testing.assert_allclose(fitted.errs, np.sqrt(np.diag(cov)), rtol=1e-6)
