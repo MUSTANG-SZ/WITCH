@@ -41,7 +41,6 @@ htmlcov/
 
 
 HANDOFF_NoiseMapCov.md
-configs/A399-401/README.md
 data/
 par_results_final_fit.dill
 par_results_fit19.dill
