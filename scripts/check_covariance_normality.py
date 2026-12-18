@@ -8,7 +8,7 @@ automatic background tiles; the p-values of all 9 tiles should be uniform.
 Power: a beam-sized source is added to one background tile at increasing amplitude.
 
 Example:
-    python scripts/check_covariance_normality.py --bundle ~/outputs/noise_cov_A3016-3017/covariances.npz
+    python scripts/check_covariance_normality.py --bundle path/to/bundle.npz
 """
 
 import argparse
@@ -41,8 +41,7 @@ def tile_power(bundle: dict) -> np.ndarray:
     power : np.ndarray
         The power, fftshifted so zero frequency is at the centre.
     """
-    ff = bundle["flux_factor"]
-    cov = bundle["cov"] / np.multiply.outer(ff, ff)[..., None, None]
+    cov = bundle["cov"]
     return np.fft.fftshift(cov / np.prod(cov.shape[-2:]), axes=(-2, -1))
 
 
@@ -299,9 +298,9 @@ def plot(summary: dict, path: Path) -> None:
         yscale="log",
         ylim=(7e-4, 1.5),
         xticks=x,
-        xticklabels=[f"{a:g}\n{a * summary['mjy_per_peak']:.0f}" for a in amps],
+        xticklabels=[f"{a:g}" for a in amps],
     )
-    ax2.set(xlabel="source peak (uK), and flux (mJy)", ylabel=f"p-value, {band}")
+    ax2.set(xlabel="source peak (map units)", ylabel=f"p-value, {band}")
     ax2.set_title(
         "Filtered KS test, one source in one tile", color=INK, fontsize=11, loc="left"
     )
@@ -349,7 +348,7 @@ def main() -> None:
         type=float,
         nargs="+",
         default=[200, 400, 600, 800, 1000, 1500, 2000],
-        help="source peaks in map units (uK)",
+        help="source peaks in map units",
     )
     p.add_argument("--fwhm", type=float, default=1.4, help="source FWHM in arcmin")
     p.add_argument(
@@ -374,15 +373,7 @@ def main() -> None:
     shape = tuple(int(s) for s in 3 * tile + 40)
     width = tile[0] * PIX_ARCMIN / 60
     ra, dec = 36.0, -42.0
-    # Flux of a unit-peak source: Jy/sr per map unit times the beam solid angle, in mJy
-    sigma = np.deg2rad(args.fwhm / 60) / np.sqrt(8 * np.log(2))
-    mjy = float(bundle["flux_factor"][-1] * 2 * np.pi * sigma**2 * 1e3)
-    summary = {
-        "bundle": str(args.bundle),
-        "names": names,
-        "tile": tile.tolist(),
-        "mjy_per_peak": mjy,
-    }
+    summary = {"bundle": str(args.bundle), "names": names, "tile": tile.tolist()}
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -413,10 +404,7 @@ def main() -> None:
             out = run_maps(injected, root, names, ra, dec, width)
             t = int(np.argmin(np.hypot(*(out["background"] - sky).T)))
             summary["power"]["ks"].append(float(out["ks_pvalue"][t, -1]))
-            print(
-                f"source {amp:5.0f} uK ({amp * mjy:4.0f} mJy): "
-                f"KS {summary['power']['ks'][-1]:.3f}"
-            )
+            print(f"source {amp:5.0f}: " f"KS {summary['power']['ks'][-1]:.3f}")
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(summary))

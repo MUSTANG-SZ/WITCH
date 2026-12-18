@@ -26,7 +26,6 @@ SHAPE = (
     24,
     31,
 )  # (ny, nx) of the bundle, as in FITS. Even and odd to cover both rfft cases
-FLUX = (2.0, 3.0)
 CRVAL = (44.6, 13.3)
 PIX_DEG = 0.5 / 60
 
@@ -94,9 +93,9 @@ def _cov(shape: tuple[int, int] = SHAPE, cross: float = 0.8) -> np.ndarray:
     return (cov + np.conj(cov_neg)) / 2 * npix
 
 
-def _write_bundle(path: Path, cov: np.ndarray, window: np.ndarray, flux=FLUX) -> Path:
+def _write_bundle(path: Path, cov: np.ndarray, window: np.ndarray) -> Path:
     """
-    Write a covariance bundle like the pipeline's, with `cov` in uK^2 scaled to its units.
+    Write a covariance bundle as `witch.covariance` saves it, in the maps' units.
 
     Parameters
     ----------
@@ -106,8 +105,6 @@ def _write_bundle(path: Path, cov: np.ndarray, window: np.ndarray, flux=FLUX) ->
         Covariance in uK^2, `(n, n, ny, nx)`.
     window : np.ndarray
         The window, `(ny, nx)`.
-    flux : Sequence[float], default: FLUX
-        Bundle units per uK of each band.
 
     Returns
     -------
@@ -115,16 +112,14 @@ def _write_bundle(path: Path, cov: np.ndarray, window: np.ndarray, flux=FLUX) ->
         Path of the bundle.
     """
     names = ["a", "b"][: len(cov)]
-    flux = np.asarray(flux[: len(cov)], dtype=float)
     out = path / "covariances.npz"
     np.savez(
         out,
         datasets=np.array(names),
-        cov=cov * np.multiply.outer(flux, flux)[:, :, None, None],
+        cov=cov,
         window=window,
         shape=np.array(window.shape),
-        flux_factor=flux,
-        map_units=np.array("Jy/sr"),
+        map_units=np.array("uK"),
     )
     return out
 
@@ -195,7 +190,7 @@ def test_chi2_matches_fourier_sum(bundle: Path) -> None:
 
 
 def test_read_cov_bundle(bundle: Path) -> None:
-    """The bundle is converted to uK^2 with its flux factors, transposed and selected by band."""
+    """The bundle is transposed and selected by band, and one not in map units is refused."""
     cov, window = read_cov_bundle(bundle)
     np.testing.assert_allclose(cov, np.swapaxes(_cov(), -1, -2), rtol=1e-12)
     np.testing.assert_array_equal(window, _window().T)
@@ -203,9 +198,15 @@ def test_read_cov_bundle(bundle: Path) -> None:
     np.testing.assert_allclose(cov_b[0, 0], cov[1, 1], rtol=1e-12)
     cov_ba, _ = read_cov_bundle(bundle, ("b", "a"))
     np.testing.assert_allclose(cov_ba[0, 1], cov[1, 0], rtol=1e-12)
-    # An explicit flux factor replaces the bundle's
-    cov_1, _ = read_cov_bundle(bundle, flux_factor=1.0)
-    np.testing.assert_allclose(cov_1[0, 1], cov[0, 1] * FLUX[0] * FLUX[1], rtol=1e-12)
+    # Flux factors of 1, as in bundles WITCH wrote before, are fine; Jy/sr ones are refused
+    with np.load(bundle) as b:
+        arrays = dict(b)
+    ones, jy = bundle.with_name("ones.npz"), bundle.with_name("jy.npz")
+    np.savez(ones, **arrays, flux_factor=np.ones(2))
+    np.testing.assert_array_equal(read_cov_bundle(ones)[0], cov)
+    np.savez(jy, **arrays, flux_factor=np.array([230.4, 392.3]))
+    with pytest.raises(ValueError, match="not in map units"):
+        read_cov_bundle(jy)
     with pytest.raises(KeyError, match="not in"):
         read_cov_bundle(bundle, ["c"])
 
@@ -214,7 +215,7 @@ def test_white_noise_weights(tmp_path: Path) -> None:
     """A white covariance s2 * npix reduces to inverse variance weights times w^2."""
     s2, window = 2.5, _window()
     cov = s2 * np.prod(SHAPE) * np.ones((1, 1) + SHAPE, dtype=complex)
-    path = _write_bundle(tmp_path, cov, window, flux=(1.0,))
+    path = _write_bundle(tmp_path, cov, window)
     (filt,) = NoiseMapCov.compute(_maps(1), str(path), mean_sigma=0.0).apply_noise(
         (jnp.ones(SHAPE[::-1]),)
     )
@@ -322,19 +323,41 @@ def test_sample_statistics(bundle: Path) -> None:
     assert np.mean(windowed) / dof_windowed == pytest.approx(1.0, abs=0.03)
 
 
-def test_reported_error_is_the_scatter(bundle: Path) -> None:
-    """The error of a source's amplitude from N^-1 is the scatter of the fits to noise with covariance C."""
-    noise = NoiseMapCov.compute(_maps(), str(bundle), mean_sigma=0.0)
-    cov, window = read_cov_bundle(bundle)
-    x, y = np.indices(window.shape)
-    r2 = (x - window.shape[0] // 2) ** 2 + (y - window.shape[1] // 2) ** 2
-    source = np.stack([np.exp(-r2 / (2 * s**2)) for s in (2.0, 1.5)])
-    filt = np.stack(noise.apply_noise(tuple(jnp.asarray(s) for s in source)))
-    info = np.sum(source * filt)  # the reported variance is 1 / info
-    # The fit is sum(filt * maps) / info, so its variance is filt^T C filt / info^2
-    ft = np.fft.fft2(filt) / window.size
-    var = np.einsum("axy,abxy,bxy", ft.conj(), cov, ft).real / info**2
-    assert np.sqrt(var * info) == pytest.approx(1.0, abs=0.02)
+@pytest.mark.parametrize("mean_sigma", [0.0, np.inf])
+def test_reported_covariance_is_the_scatter(bundle: Path, mean_sigma: float) -> None:
+    """
+    The parameter covariance from N^-1 is that of the fits to noise with the bundle's covariance.
+
+    A linear fit of three templates, a source in each band and an extended one in both, reports
+    F^-1 with F = A^T N^-1 A. Its true covariance for periodic noise with covariance C is
+    F^-1 (A^T N^-1 C N^-1 A) F^-1, with C from the test's own covariance so that a bug in reading
+    the bundle can't cancel. The taper makes them differ by < 0.01 of the errors; dropping the
+    cross-band terms, swapping the bands or the old mean(w^2) normalisation by more than 0.25.
+    """
+    y, x = np.indices(SHAPE)
+    r2 = (y - SHAPE[0] // 2) ** 2 + (x - SHAPE[1] // 2) ** 2
+    blob = {s: np.exp(-r2 / (2 * s**2)) for s in (1.5, 2.0, 3.0)}
+    zero = np.zeros(SHAPE)
+    # (template, band, ny, nx) in the FITS layout
+    templates = np.array(
+        [[blob[2.0], zero], [zero, blob[1.5]], [blob[3.0], 0.6 * blob[3.0]]]
+    )
+    noise = NoiseMapCov.compute(_maps(), str(bundle), mean_sigma=mean_sigma)
+    filt = np.array(
+        [
+            [
+                np.asarray(f).T
+                for f in noise.apply_noise(tuple(jnp.asarray(b.T) for b in t))
+            ]
+            for t in templates
+        ]
+    )
+    reported = np.linalg.inv(np.einsum("tbyx,sbyx->ts", templates, filt))
+    ft = np.fft.fft2(filt) / np.prod(SHAPE)
+    ncn = np.einsum("tayx,abyx,sbyx->ts", ft.conj(), _cov(), ft).real
+    true = reported @ ncn @ reported
+    err = np.sqrt(np.diag(reported))
+    np.testing.assert_allclose((true - reported) / np.outer(err, err), 0, atol=0.02)
 
 
 def _wcs_header() -> fits.Header:

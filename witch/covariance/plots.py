@@ -1,8 +1,8 @@
 """
 Diagnostic plots of the tiles and the covariance. Each returns its figure.
 
-`plot_footprint`, `plot_stamps`, `plot_passbands`, `plot_beams`, `plot_covariance` and `plot_modes`
-follow the wide-field plots of eszee (Luca Di Mascolo and contributors, MIT license,
+`plot_footprint`, `plot_stamps`, `plot_beams`, `plot_covariance` and `plot_modes` follow the
+wide-field plots of eszee (Luca Di Mascolo and contributors, MIT license,
 https://github.com/lucadimascolo/eszee), with the same definitions and line styles so figures from
 the two codes can be compared.
 """
@@ -20,7 +20,6 @@ from matplotlib.patches import Circle, Polygon, Rectangle
 from pixell import enmap
 
 from .. import utils as wu
-from .bandpass import load_passband
 from .bundle import Band, tile_spectra
 from .geometry import Geometry, Layout, read_tile, shift_wcs
 from .spectra import cross_spectrum, ring_mean
@@ -310,32 +309,6 @@ def plot_stamps(
     return fig
 
 
-def plot_passbands(bands: Sequence[Band]) -> Figure:
-    """
-    Passbands of the bands, normalised to their peaks.
-
-    Parameters
-    ----------
-    bands : Sequence[Band]
-        Bands with `array` and `freq`, the others are skipped.
-
-    Returns
-    -------
-    fig : Figure
-        The figure.
-    """
-    fig, ax = plt.subplots(figsize=(8, 3.2), layout="constrained")
-    styles = _styles(bands)
-    for b in bands:
-        if b.array is None or b.freq is None:
-            continue
-        freq, transmission = load_passband(b.array, b.freq)
-        ax.plot(freq, transmission / transmission.max(), label=b.name, **styles[b.name])
-    ax.set(xlabel="frequency [GHz]", ylabel="normalised transmission")
-    ax.legend(frameon=False, fontsize=8, loc="center left", bbox_to_anchor=(1, 0.5))
-    return fig
-
-
 def plot_beams(
     beams: Mapping[str, tuple[np.ndarray, np.ndarray]],
     styles: Mapping[str, Mapping[str, Any]] | None = None,
@@ -387,9 +360,8 @@ def plot_tiles(
     """
     layout = Layout.from_bundle(bundle)
     shape, wcs = layout.cluster
-    units = {"map": "map units", "Jy/sr": "uK"}.get(
-        str(bundle["map_units"]), str(bundle["map_units"])
-    )
+    units = str(bundle["map_units"])
+    units = "map units" if units == "map" else units
     edges = [_outline(g, shape, wcs) for g in layout.tiles]
     low = np.rint(np.min(edges, axis=(0, 1)) + 0.5).astype(int)
     high = np.rint(np.max(edges, axis=(0, 1)) + 0.5).astype(int)
@@ -482,8 +454,8 @@ def plot_covariance(
     bins = np.arange(0, lmax + dl, dl)
     fit = np.array(
         [
-            ring_mean(np.real(bundle["cov"][i, i]), modl, bins) / ff**2
-            for i, ff in enumerate(bundle["flux_factor"])
+            ring_mean(np.real(bundle["cov"][i, i]), modl, bins)
+            for i in range(len(bundle["cov"]))
         ]
     )
     fit = fit[:, np.isfinite(fit[0])]
@@ -568,7 +540,7 @@ def plot_modes(
         for t in (np.asarray(read_tile(bands[i].map, g)) for g in layout.tiles)
     ]
     field = np.mean(np.array(power[:-1])[np.asarray(bundle["background_used"])], axis=0)
-    used = np.real(bundle["cov"][i, i]) / float(bundle["flux_factor"][i]) ** 2
+    used = np.real(bundle["cov"][i, i])
     ly, lx = (np.fft.fftshift(l) / 1e3 for l in enmap.lmap(*layout.cluster))
     images = (power[-1], field, used)
     vmin = np.log10(min(np.percentile(p.ravel()[1:], 10) for p in images))

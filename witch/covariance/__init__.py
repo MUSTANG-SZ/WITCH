@@ -27,7 +27,6 @@ from .plots import (
     plot_covariance,
     plot_footprint,
     plot_modes,
-    plot_passbands,
     plot_stamps,
     plot_tiles,
 )
@@ -43,7 +42,6 @@ __all__ = [
     "plot_covariance",
     "plot_footprint",
     "plot_modes",
-    "plot_passbands",
     "plot_stamps",
     "plot_tiles",
     "reusable",

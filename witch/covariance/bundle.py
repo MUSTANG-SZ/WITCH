@@ -20,7 +20,6 @@ from typing_extensions import Self
 
 from . import geometry as geo
 from . import spectra as sp
-from .bandpass import flux_factor
 
 FFT_CONVENTION = (
     "P_ab = F(a * window) * conj(F(b * window)) / mean(window**2), where F is "
@@ -50,9 +49,10 @@ class Band:
         `noise_type` is estimated from them; it only enters `cov` through options that treat
         noise and signal separately, since the total is the coadd cross power.
     instrument, array : str | None
-        Labels used by `Settings.noise_type`, and `array` with `freq` for the Jy/sr conversion.
+        Labels used by `Settings.noise_type` and in the bundle's `labels`.
     freq : float | None
-        Frequency in GHz as in the passband file names (e.g. 98 for pa5 f090).
+        Frequency in GHz (e.g. 98 for pa5 f090), a label used by `noise_type: array_freq` and
+        in the bundle's `labels`.
     scan : str | None
         Scan label, only for the bundle's `labels`.
     whiten : tuple[float, ...] | None
@@ -173,9 +173,6 @@ class Settings:
         tile, by `sqrt(g_a g_b)` with `g` the ratio of the mean of `1 / ivar` on the cluster tile to
         that on the background tiles. For maps much deeper or shallower on the cluster than
         around it. Needs splits for every band, since only the noise is scaled.
-    units : str
-        "map" keeps the maps' units. "Jy/sr" converts with each band's passband (needs `array`
-        and `freq`), like the original pipeline.
     ks_min_p : float | None
         Drop background tiles where any band fails the KS normality test (`ks_pvalues`) with a
         p-value below this; the covariance is then estimated again without them. None only
@@ -203,7 +200,6 @@ class Settings:
     apply_region_weight: bool = False
     use_cluster_only_for_noise: bool = False
     scale_noise_by_depth: bool = False
-    units: str = "map"
     ks_min_p: float | None = None
 
     def __post_init__(self) -> None:
@@ -211,8 +207,6 @@ class Settings:
             raise ValueError(
                 f"noise_type must be one of {NOISE_TYPES}, got {self.noise_type}"
             )
-        if self.units not in ("map", "Jy/sr"):
-            raise ValueError(f"units must be 'map' or 'Jy/sr', got {self.units}")
         if self.use_cluster_only_for_noise and self.scale_noise_by_depth:
             raise ValueError(
                 "use_cluster_only_for_noise already has the depth of the cluster tile, "
@@ -764,7 +758,6 @@ def cluster_chi2(
     ell = enmap.modlmap(*layout.cluster)
     window = np.asarray(bundle["window"])
     maps = np.array([geo.read_tile(b.map, layout.cluster) for b in bands])
-    maps *= np.asarray(bundle["flux_factor"])[:, None, None]
     ft = np.fft.fft2(maps * window) / np.sqrt(np.mean(window**2))
     cov = np.moveaxis(np.asarray(bundle["cov"]), (0, 1), (-2, -1))
     valid = np.linalg.eigvalsh(cov)[..., 0] > 0
@@ -800,8 +793,8 @@ def make_covariance(bands: Sequence[Band], settings: Settings) -> dict[str, Any]
     -------
     bundle : dict[str, Any]
         Arrays for `save_bundle`: `cov`, `signal_cov` and `noise_cov` of shape
-        `(n, n, ny, nx)`; the tile `shape`, `wcs_header` and `window`; `datasets`, `labels`,
-        `map_units` and `flux_factor` (bundle units per map unit); the `(ra, dec)` centres
+        `(n, n, ny, nx)` in the units of the maps, squared; the tile `shape`, `wcs_header` and
+        `window`; `datasets`, `labels` and `map_units` (the maps' BUNIT); the `(ra, dec)` centres
         (deg) of the candidate `background` tiles with their `background_labels` and whether
         each was used (`background_used`); `ks_pvalue` of shape
         `(ntile + 1, nband)` for the candidate tiles then the cluster tile, tested against the
@@ -846,22 +839,9 @@ def make_covariance(bands: Sequence[Band], settings: Settings) -> dict[str, Any]
         use = [i for i in every if keep[i]]
         spectra = _estimate(bands, tiles, use, settings, cluster, window, ell)
 
-    if settings.units == "Jy/sr":
-        missing = [b.name for b in bands if b.array is None or b.freq is None]
-        if missing:
-            raise ValueError(
-                f"units: Jy/sr needs `array` and `freq` for bands {missing}"
-            )
-        ff = np.array([flux_factor(b.array, b.freq) for b in bands])
-        map_units = "Jy/sr"
-    else:
-        ff = np.ones(len(bands))
-        units = {fits.getheader(b.map).get("BUNIT", "") for b in bands}
-        map_units = (units.pop() if len(units) == 1 else "") or "map"
-    out = {
-        key: _stack(names, spec) * np.multiply.outer(ff, ff)[..., None, None]
-        for key, spec in spectra.items()
-    }
+    units = {fits.getheader(b.map).get("BUNIT", "") for b in bands}
+    map_units = (units.pop() if len(units) == 1 else "") or "map"
+    out = {key: _stack(names, spec) for key, spec in spectra.items()}
     return {
         "datasets": np.array(names),
         "labels": np.array([b.label for b in bands]),
@@ -871,7 +851,6 @@ def make_covariance(bands: Sequence[Band], settings: Settings) -> dict[str, Any]
         "apod_pix": apod_pix,
         "smooth_total_pix": settings.smooth_total_pix,
         "map_units": np.array(map_units),
-        "flux_factor": ff,
         "convention": np.array(FFT_CONVENTION),
         "background": layout.centres,
         "background_labels": np.array(layout.labels),

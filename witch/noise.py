@@ -498,17 +498,15 @@ class NoiseSpectrum(NoiseCMBMap):
 
 
 def read_cov_bundle(
-    path: str | Path,
-    bands: Sequence[str] | None = None,
-    flux_factor: float | Sequence[float] | None = None,
+    path: str | Path, bands: Sequence[str] | None = None
 ) -> tuple[np.ndarray, np.ndarray]:
     r"""
     Read a total covariance bundle of the ACT/SO covariance pipeline in map units and WITCH's layout.
 
     The bundle (`covariances.npz`) holds `cov`, the total covariance $C_{ab}(k)$ of every pair of
     datasets (bands) on one tile, with shape `(n, n, ny, nx)` in numpy FFT order (no fftshift),
-    the apodisation `window` $w$ of the tile, the `datasets` names, the tile's `shape` and
-    `wcs_header` and `flux_factor`, the bundle units per map unit of each band. Its convention is
+    the apodisation `window` $w$ of the tile, the `datasets` names and the tile's `shape` and
+    `wcs_header`, in the units of the maps, as `witch.covariance` makes it. Its convention is
     $C_{ab}(k) = F(a w) F(b w)^* / \langle w^2 \rangle$ with the unnormalised `numpy.fft.fft2`,
     so white noise of pixel variance $s^2$ has $C = s^2 n_{pix}$.
     The result is cached, so a fit that recomputes its noise model does not read it again.
@@ -520,10 +518,6 @@ def read_cov_bundle(
     bands : Sequence[str] | None, default: None
         Names from the bundle's `datasets` to use, in the order of the maps they are applied to.
         None uses every band in the bundle's order.
-    flux_factor : float | Sequence[float] | None, default: None
-        Bundle units per map unit for each band, the covariance is divided by
-        `flux_factor[a] * flux_factor[b]`. None uses the bundle's `flux_factor` (Jy/sr per uK_CMB
-        for ACT), which gives uK_CMB^2 for maps in uK_CMB, or 1 if the bundle has none.
 
     Returns
     -------
@@ -539,17 +533,16 @@ def read_cov_bundle(
     ------
     KeyError
         If a name in `bands` is not one of the bundle's `datasets`.
+    ValueError
+        If the bundle is not in map units: its `flux_factor` is not 1, as in the Jy/sr bundles
+        of the original covariance pipeline.
     """
-    ff = (
-        None if flux_factor is None else tuple(np.atleast_1d(flux_factor).astype(float))
-    )
     # The file's time and size are in the key so a rewritten bundle is read again
     stat = os.stat(path)
     return _read_cov_bundle(
         str(path),
         (stat.st_mtime_ns, stat.st_size),
         None if bands is None else tuple(bands),
-        ff,
     )
 
 
@@ -558,7 +551,6 @@ def _read_cov_bundle(
     path: str,
     version: tuple[int, int],
     bands: tuple[str, ...] | None,
-    flux_factor: tuple[float, ...] | None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
     Cached implementation of `read_cov_bundle`, which see. Arguments are hashable and
@@ -566,6 +558,12 @@ def _read_cov_bundle(
     """
     _ = version
     with np.load(path) as bundle:
+        if "flux_factor" in bundle.files and np.any(bundle["flux_factor"] != 1):
+            raise ValueError(
+                f"{path} is not in map units, its flux factors are {bundle['flux_factor']} "
+                "(e.g. Jy/sr from the original covariance pipeline): make it again with "
+                "witch.covariance"
+            )
         names = [str(d) for d in bundle["datasets"]]
         if bands is None:
             idx = list(range(len(names)))
@@ -576,11 +574,6 @@ def _read_cov_bundle(
             idx = [names.index(b) for b in bands]
         cov = bundle["cov"][np.ix_(idx, idx)]
         window = np.asarray(bundle["window"], dtype=float)
-        if flux_factor is None and "flux_factor" in bundle.files:
-            flux_factor = bundle["flux_factor"][idx]
-    ff = 1.0 if flux_factor is None else np.asarray(flux_factor, dtype=float)
-    ff = np.broadcast_to(ff, (len(idx),))
-    cov = cov / np.multiply.outer(ff, ff)[:, :, None, None]
     # The bundle is in the FITS (y, x) layout, maps are loaded as (x, y)
     cov, window = np.swapaxes(cov, -1, -2), window.T.copy()
     cov = (cov + np.conj(np.swapaxes(cov, 0, 1))) / 2
@@ -727,7 +720,6 @@ class NoiseMapCov:
         dat: tuple[jax.Array, ...],
         path: str,
         bands: Sequence[str] | None = None,
-        flux_factor: float | Sequence[float] | None = None,
         mean_sigma: float = np.inf,
     ) -> Self:
         """
@@ -743,8 +735,6 @@ class NoiseMapCov:
         bands : Sequence[str] | None, default: None
             The bundle's names of the group's bands, in the order of the maps.
             None uses every band in the bundle's order.
-        flux_factor : float | Sequence[float] | None, default: None
-            Bundle units per map unit of each band, see `read_cov_bundle`.
         mean_sigma : float, default: np.inf
             Prior width on each band's map offset in map units, added to the covariance.
             The default marginalises the offsets, which matches maps with their mean subtracted.
@@ -762,7 +752,7 @@ class NoiseMapCov:
             If the maps don't match the bundle, `mean_sigma` is negative, or the covariance is
             not positive definite at every Fourier mode.
         """
-        cov, window = read_cov_bundle(path, bands, flux_factor)
+        cov, window = read_cov_bundle(path, bands)
         cls._check_maps(dat, cov)
         if mean_sigma < 0:
             raise ValueError(f"mean_sigma must be >= 0, got {mean_sigma}")
@@ -795,7 +785,6 @@ class NoiseMapCov:
         dat: tuple[jax.Array, ...],
         path: str,
         bands: Sequence[str] | None = None,
-        flux_factor: float | Sequence[float] | None = None,
         mean_sigma: float = np.inf,
     ) -> tuple[jax.Array, ...]:
         r"""
@@ -814,8 +803,6 @@ class NoiseMapCov:
             Path to the covariance bundle, see `read_cov_bundle`.
         bands : Sequence[str] | None, default: None
             The bundle's names of the group's bands, see `compute`.
-        flux_factor : float | Sequence[float] | None, default: None
-            Bundle units per map unit of each band, see `read_cov_bundle`.
         mean_sigma : float, default: np.inf
             Ignored, no offset is drawn. Taken so that `compute`'s kwargs can be passed.
 
@@ -825,7 +812,7 @@ class NoiseMapCov:
             One noise map per band, with the shapes of `dat`.
         """
         _ = mean_sigma
-        cov, _ = read_cov_bundle(path, bands, flux_factor)
+        cov, _ = read_cov_bundle(path, bands)
         cls._check_maps(dat, cov)
         shape = cov.shape[2:]
         chol = np.linalg.cholesky(np.moveaxis(cov, (0, 1), (-2, -1)))

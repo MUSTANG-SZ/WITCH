@@ -1,13 +1,13 @@
 """
-Check `witch.noise.NoiseMapCov` on a covariance bundle of the ACT/SO covariance pipeline.
+Check `witch.noise.NoiseMapCov` on a covariance bundle made by `witch.covariance`.
 
 Draws noise from the bundle with `NoiseMapCov.sample` and reports chi2/dof under the joint model,
 each single band and the joint model with the cross-band covariance set to 0; checks that
-r^T N^-1 r equals the pipeline's Fourier sum; times `apply_noise`; and plots the auto spectra, the
+r^T N^-1 r equals the bundle's Fourier sum; times `apply_noise`; and plots the auto spectra, the
 cross-band coherence, a draw and the chi2 distributions.
 
 Example:
-    python scripts/check_noise_map_cov.py ~/outputs/noise_cov_A3016-3017/covariances.npz \
+    python scripts/check_noise_map_cov.py path/to/bundle.npz \
         --outdir reports/noise_map_cov
 """
 
@@ -36,7 +36,7 @@ def _parser() -> argparse.ArgumentParser:
         The parser.
     """
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[1])
-    p.add_argument("bundle", type=Path, help="covariances.npz from the pipeline")
+    p.add_argument("bundle", type=Path, help="covariance bundle from witch.covariance")
     p.add_argument("--outdir", type=Path, default=Path("reports/noise_map_cov"))
     p.add_argument("--nsim", type=int, default=100, help="number of noise draws")
     p.add_argument("--ngrad", type=int, default=20, help="maps in the timed vmap")
@@ -80,8 +80,7 @@ def fourier_chi2(bundle: Path, resid: np.ndarray) -> float:
         The chi-squared.
     """
     with np.load(bundle) as b:
-        ff, w = b["flux_factor"], b["window"]
-        cov = b["cov"] / np.multiply.outer(ff, ff)[:, :, None, None]
+        w, cov = b["window"], b["cov"]
     d = np.moveaxis(np.fft.fft2(w * resid), 0, -1)
     cinv = np.linalg.inv(np.moveaxis(cov, (0, 1), (-2, -1)))
     return float(np.einsum("...i,...ij,...j", d.conj(), cinv, d).real.sum())

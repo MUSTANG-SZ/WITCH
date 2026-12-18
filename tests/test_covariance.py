@@ -33,7 +33,6 @@ from witch.covariance import (
     plot_covariance,
     plot_footprint,
     plot_modes,
-    plot_passbands,
     plot_stamps,
     plot_tiles,
     reusable,
@@ -41,7 +40,6 @@ from witch.covariance import (
     tile_layout,
     tile_spectra,
 )
-from witch.covariance.bandpass import flux_factor
 from witch.covariance.bundle import (
     _ks_statistic,
     check_covariance,
@@ -156,14 +154,6 @@ def test_whiten(inputs) -> None:
         np.testing.assert_array_equal(white[key], plain[key])
 
 
-def test_flux_factor() -> None:
-    """The passband conversions are those in the A3016-3017 bundle of the original pipeline."""
-    np.testing.assert_allclose(flux_factor("pa5", 98), 230.42264792, rtol=1e-9)
-    np.testing.assert_allclose(flux_factor("pa4", "150"), 392.2505399, rtol=1e-9)
-    with pytest.raises(FileNotFoundError, match="pa9_f090"):
-        flux_factor("pa9", 90)
-
-
 def test_splits_only_change_the_split(inputs) -> None:
     """The total is the coadd cross power: without splits cov is unchanged and noise_cov is 0."""
     root, cfgs = inputs
@@ -177,17 +167,11 @@ def test_splits_only_change_the_split(inputs) -> None:
 
 
 def test_map_units_and_noise_model(inputs) -> None:
-    """In map units the flux factors are 1 and a saved bundle drives `NoiseMapCov` directly."""
+    """The bundle is labelled with the maps' units and a saved bundle drives `NoiseMapCov` directly."""
     root, cfgs = inputs
-    bands = _bands(root, cfgs)
-    jy = make_covariance(bands, _settings(apod_pix=8, units="Jy/sr"))
-    uk = make_covariance(bands, _settings(apod_pix=8))
-    np.testing.assert_array_equal(uk["flux_factor"], 1.0)
+    uk = make_covariance(_bands(root, cfgs), _settings(apod_pix=8))
     assert str(uk["map_units"]) == "uK"
-    ff = jy["flux_factor"]
-    np.testing.assert_allclose(
-        jy["cov"], uk["cov"] * np.multiply.outer(ff, ff)[..., None, None], rtol=1e-12
-    )
+    assert "flux_factor" not in uk
     path = root / "bundle_uk.npz"
     save_bundle(path, uk)
     shape = tuple(int(s) for s in uk["shape"])[::-1]
@@ -241,7 +225,7 @@ def test_scale_noise_by_depth(tmp_path: Path) -> None:
 
 
 def test_cluster_chi2(inputs) -> None:
-    """It is the direct d^H C^-1 d, scales as 1 / C, ignores the units and counts invalid modes."""
+    """It is the direct d^H C^-1 d, scales as 1 / C and counts invalid modes."""
     root, cfgs = inputs
     bands = _bands(root, cfgs)
     bundle = make_covariance(bands, _settings(apod_pix=8))
@@ -255,8 +239,6 @@ def test_cluster_chi2(inputs) -> None:
     ell = enmap.modlmap(*layout.cluster)
     np.testing.assert_allclose(chi2, sp.ring_mean(direct, ell, np.array(edges)))
     np.testing.assert_array_equal(invalid, 0)
-    jy = make_covariance(bands, _settings(apod_pix=8, units="Jy/sr"))
-    np.testing.assert_allclose(cluster_chi2(bands, jy, edges)[0], chi2)
     double = cluster_chi2(bands, bundle | {"cov": 2 * bundle["cov"]}, edges)[0]
     np.testing.assert_allclose(double, chi2 / 2)
     bad = cluster_chi2(bands, bundle | {"cov": -bundle["cov"]}, edges)
@@ -480,7 +462,6 @@ def test_plots(inputs, tmp_path: Path) -> None:
             figures = [
                 plot_footprint(bands[0].map, layout, pad=0.1),
                 plot_stamps({b.name: b.map for b in bands}, layout, {"act_f090": 2}, 1),
-                plot_passbands(bands),
                 plot_beams({"a": (np.arange(1, 9), np.ones(8))}),
                 plot_tiles(bands[:2], bundle),
                 plot_covariance(bands, bundle, dl=1500),
