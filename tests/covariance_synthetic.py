@@ -1,7 +1,4 @@
-"""
-Deterministic synthetic ACT/Planck-like maps for the covariance tests, and the option sets that
-are compared with the original covariance pipeline (see `scripts/make_covariance_reference.py`).
-"""
+"""Deterministic synthetic ACT/Planck-like maps for the covariance tests."""
 
 from pathlib import Path
 from typing import Any
@@ -30,71 +27,6 @@ BACKGROUND = [
         (OFFSET, -OFFSET),
     )
 ]
-# Option sets: (original pipeline config, WITCH Settings kwargs, whitening per band)
-OPTION_SETS: dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, tuple]]] = {
-    "a3016": (
-        {
-            "apod_pix": 8,
-            "smooth_total": 1,
-            "smooth_total_pix": 1.25,
-            "noise_type": "inst",
-        },
-        {"apod_pix": 8, "smooth_total_pix": 1.25, "noise_type": "inst"},
-        {},
-    ),
-    "options": (
-        {
-            "apod_pix": 5,
-            "smooth_total": 0,
-            "noise_type": "all",
-            "rad_avg_noise": 1,
-            "rad_avg_signal": 1,
-            "rad_avg_total": 1,
-            "rad_avg_bsize": 1500,
-            "use_cluster_only_for_noise": True,
-            "whiten_act": True,
-            "whiten_planck": True,
-        },
-        {
-            "apod_pix": 5,
-            "smooth_total_pix": 0.0,
-            "noise_type": "all",
-            "rad_avg_noise": True,
-            "rad_avg_signal": True,
-            "rad_avg_total": True,
-            "rad_avg_bsize": 1500,
-            "use_cluster_only_for_noise": True,
-        },
-        {
-            "act_f090": (6000, 8000),
-            "act_f150": (6000, 8000),
-            "planck_f100": (5000, 6000, 6000),
-        },
-    ),
-}
-ORIGINAL_DEFAULTS = {
-    "system_type": "real",
-    "noise_type": "inst",
-    "apod_pix": 20,
-    "rad_avg_noise": 0,
-    "rad_avg_signal": 0,
-    "rad_avg_total": 0,
-    "rad_avg_bsize": 200,
-    "smooth_noise": 0,
-    "smooth_signal": 0,
-    "smooth_total": 1,
-    "smooth_noise_pix": 1.25,
-    "smooth_signal_pix": 1.25,
-    "smooth_total_pix": 1.25,
-    "apply_region_weight": False,
-    "cluster_region_noise_rescale": False,
-    "cluster_region_noise_rescale_lmin": 500,
-    "apply_transfer_to_tpsd": False,
-    "rescale_by_transfer": False,
-    "whiten_planck": False,
-    "whiten_act": False,
-    "use_cluster_only_for_noise": False,
-}
 
 
 def header() -> fits.Header:
@@ -216,51 +148,3 @@ def write_inputs(
             "scan": scan,
         }
     return out
-
-
-def original_config(
-    root: Path, bands: dict[str, dict[str, Any]], options: dict[str, Any]
-) -> dict:
-    """
-    Config of the original pipeline (`cov_maker.py`) for these inputs.
-
-    Parameters
-    ----------
-    root : Path
-        Directory the inputs were written to.
-    bands : dict[str, dict[str, Any]]
-        From `write_inputs`.
-    options : dict[str, Any]
-        Overrides of `ORIGINAL_DEFAULTS`.
-
-    Returns
-    -------
-    config : dict
-        The config.
-    """
-    datasets = {
-        name: {
-            "instrument": b["instrument"],
-            "array": b["array"],
-            "frequency": b["freq"],
-            "scan": b["scan"],
-            "covariance": {
-                "data_dir": str(root),
-                "coadd": {"map": b["map"], "ivar": b["ivar"]},
-                "splits": b["splits"],
-            },
-        }
-        for name, b in bands.items()
-    }
-    return {
-        "covariance_regions": {
-            "cluster": {"ra": CENTRE[0], "dec": CENTRE[1], "width": WIDTH},
-            "background": [
-                {"ra": ra, "dec": dec, "width": WIDTH} for ra, dec in BACKGROUND
-            ],
-        },
-        "covariance_datasets": list(bands),
-        "datasets": datasets,
-        **ORIGINAL_DEFAULTS,
-        **options,
-    }

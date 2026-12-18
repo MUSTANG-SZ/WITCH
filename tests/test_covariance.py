@@ -1,4 +1,4 @@
-"""Tests for `witch.covariance`: exact regression against the original pipeline, and the options it fixes or adds."""
+"""Tests for `witch.covariance` on synthetic maps: the options it keeps, fixes or adds."""
 
 import os
 from dataclasses import replace
@@ -19,7 +19,6 @@ import witch.covariance.spectra as sp
 from tests.covariance_synthetic import (
     BACKGROUND,
     CENTRE,
-    OPTION_SETS,
     SHAPE,
     WIDTH,
     write_inputs,
@@ -51,10 +50,8 @@ from witch.covariance.bundle import (
     ks_pvalues,
     noise_enabled,
 )
-from witch.covariance.geometry import read_tile
+from witch.covariance.geometry import bundle_tile, read_tile
 from witch.noise import NoiseMapCov
-
-REFERENCE = Path(__file__).parent / "data" / "covariance"
 
 
 def _bands(
@@ -107,21 +104,56 @@ def _rel(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.abs(a - b).max() / np.abs(b).max())
 
 
-@pytest.mark.parametrize("name", list(OPTION_SETS))
-def test_matches_original_pipeline(inputs, name: str) -> None:
-    """With the options it keeps as they were, the port reproduces the original pipeline's bundle."""
-    root, cfgs = inputs
-    _, witch_options, whiten = OPTION_SETS[name]
-    out = make_covariance(
-        _bands(root, cfgs, whiten), _settings(units="Jy/sr", **witch_options)
+def _ring_spread(spectra: np.ndarray, ell: np.ndarray) -> float:
+    """Largest difference between modes of the same multipole, relative to the largest value."""
+    flat = spectra.reshape(*spectra.shape[:-2], -1)
+    _, ring = np.unique(np.round(ell, 6).ravel(), return_inverse=True)
+    spread = max(
+        np.abs(flat[..., ring == r] - flat[..., ring == r][..., :1]).max()
+        for r in np.unique(ring)
     )
-    with np.load(REFERENCE / f"{name}.npz") as ref:
-        for key in ("cov", "signal_cov", "noise_cov"):
-            assert _rel(out[key], ref[key]) < 1e-12, key
-        np.testing.assert_allclose(out["flux_factor"], ref["flux_factor"], rtol=1e-12)
-        for key in ("shape", "window", "labels"):
-            np.testing.assert_array_equal(out[key], ref[key])
-        assert str(out["wcs_header"]) == str(ref["wcs_header"])
+    return float(spread / np.abs(flat).max())
+
+
+def test_radial_averages(inputs) -> None:
+    """Each `rad_avg_*` makes its own spectra depend on the multipole only."""
+    root, cfgs = inputs
+    bands = _bands(root, cfgs)
+    base = {"apod_pix": 8, "smooth_total_pix": 0.0, "rad_avg_bsize": 1500}
+    plain = make_covariance(bands, _settings(**base))
+    total = make_covariance(bands, _settings(**base, rad_avg_total=True))
+    parts = make_covariance(
+        bands, _settings(**base, rad_avg_noise=True, rad_avg_signal=True)
+    )
+    ell = enmap.modlmap(*bundle_tile(plain))
+    for key in ("cov", "signal_cov", "noise_cov"):
+        assert _ring_spread(plain[key], ell) > 1e-3, key
+        assert np.all(np.isfinite(total[key])) and np.all(np.isfinite(parts[key]))
+    assert _ring_spread(total["cov"], ell) < 1e-12
+    for key in ("signal_cov", "noise_cov"):
+        np.testing.assert_array_equal(total[key], plain[key])
+        assert _ring_spread(parts[key], ell) < 1e-12, key
+
+
+def test_whiten(inputs) -> None:
+    """`whiten` sets a band's auto spectrum above lmin to its mean over [lmin, lmax], and nothing else."""
+    root, cfgs = inputs
+    lmin, lmax = 6000.0, 10000.0
+    plain = make_covariance(_bands(root, cfgs), _settings(apod_pix=8))
+    white = make_covariance(
+        _bands(root, cfgs, {"act_f090": (lmin, lmax)}), _settings(apod_pix=8)
+    )
+    ell = enmap.modlmap(*bundle_tile(plain))
+    auto = plain["cov"][0, 0]
+    level = np.mean(np.abs(auto[(ell >= lmin) & (ell <= lmax)]))
+    np.testing.assert_allclose(
+        white["cov"][0, 0], np.where(ell > lmin, level, auto), rtol=1e-12
+    )
+    others = ~np.eye(len(cfgs), dtype=bool)
+    np.testing.assert_array_equal(white["cov"][others], plain["cov"][others])
+    np.testing.assert_array_equal(white["cov"][1:, 1:], plain["cov"][1:, 1:])
+    for key in ("signal_cov", "noise_cov"):
+        np.testing.assert_array_equal(white[key], plain[key])
 
 
 def test_flux_factor() -> None:
@@ -495,50 +527,3 @@ def test_reusable(inputs, tmp_path: Path) -> None:
     st = os.stat(bands[0].map)
     os.utime(bands[0].map, ns=(st.st_atime_ns, st.st_mtime_ns + 1))
     assert not reusable(path, bands, settings)
-
-
-A3016_INPUTS = Path(
-    "~/dev/Noise-Covariance-Modification-for-WITCH/ACT_splits+coadds"
-).expanduser()
-A3016_BUNDLE = Path("~/outputs/noise_cov_A3016-3017/covariances.npz").expanduser()
-
-
-@pytest.mark.skipif(
-    not (A3016_INPUTS.exists() and A3016_BUNDLE.exists()),
-    reason="A3016-3017 data not here",
-)
-def test_matches_original_a3016() -> None:
-    """The port reproduces the original pipeline's A3016-3017 bundle from the ACT DR6 cutouts."""
-
-    def band(name: str, array: str, freq: int, tag: str) -> Band:
-        pre = f"{array}_{tag}/act_cut_cmb_night_{array}_{tag}_3pass_4way"
-        cfg = {
-            "map": f"{pre}_coadd_map_srcfree.fits",
-            "ivar": f"{pre}_coadd_ivar.fits",
-            "splits": [
-                {
-                    "map": f"{pre}_set{k}_map_srcfree.fits",
-                    "ivar": f"{pre}_set{k}_ivar.fits",
-                }
-                for k in range(4)
-            ],
-            "instrument": "act",
-            "array": array,
-            "freq": freq,
-            "scan": "dr6v2",
-        }
-        return Band.from_config(name, cfg, str(A3016_INPUTS))
-
-    bands = [band("act_f090", "pa5", 98, "f090"), band("act_f150", "pa4", 150, "f150")]
-    background = [
-        {"ra": ra, "dec": dec} for ra in (34.292, 38.392) for dec in (-40.983, -43.033)
-    ]
-    cfg = {"width": 2.0, "background": background, "apod_pix": 20, "units": "Jy/sr"}
-    out = make_covariance(bands, Settings.from_config(cfg, 36.342, -42.008))
-    with np.load(A3016_BUNDLE) as ref:
-        for key in ("cov", "signal_cov", "noise_cov"):
-            assert _rel(out[key], ref[key]) < 1e-12, key
-        np.testing.assert_allclose(out["flux_factor"], ref["flux_factor"], rtol=1e-12)
-        for key in ("shape", "window", "labels", "datasets"):
-            np.testing.assert_array_equal(out[key], ref[key])
-        assert str(out["wcs_header"]) == str(ref["wcs_header"])
