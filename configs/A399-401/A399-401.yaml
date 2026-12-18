@@ -5,7 +5,8 @@
 #   A399-401_circ_mesa.yaml  'Circ-beta+mesa'
 #   A399-401_3ellip.yaml     '3xEllip-beta'
 # The paper also fits a plane to the background. Here it is a constant, which the noise model marginalises.
-# paths.maps has a link to the y-map (y_map.fits) and a map of ones on the same pixels, since it has no ivar (ones.fits).
+# README.md in this directory says where to get the y-map, how to run the four models and what to expect.
+# Set paths.maps to the directory with the y-map (y_map.fits) and a map of ones on the same pixels (ones.fits).
 name: A399-401
 fit: True
 par_offset: 1.0
@@ -93,7 +94,7 @@ fitting:
   maxiter: 100
   chitol: 1e-5
 
-# On a GPU (venv witch-gpu, JAX_PLATFORMS=cuda). The priors of the paper are flat in peak y, r_c and R with R < 1, which
+# Run on a GPU (the gpu extra, JAX_PLATFORMS=cuda). The priors of the paper are flat in peak y, r_c and R with R < 1, which
 # scripts/check_hincks_fit.py gets by weighting the samples.
 mcmc:
   run: True

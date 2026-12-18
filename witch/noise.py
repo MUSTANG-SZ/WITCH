@@ -553,8 +553,25 @@ def _read_cov_bundle(
     bands: tuple[str, ...] | None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    Cached implementation of `read_cov_bundle`, which see. Arguments are hashable and
-    `version` is the file's modification time and size, only used in the cache key.
+    Read a covariance bundle, cached. `read_cov_bundle` calls this with hashable
+    arguments; see it for what is returned and raised.
+
+    Parameters
+    ----------
+    path : str
+        Path to the bundle.
+    version : tuple[int, int]
+        The file's modification time in ns and size in bytes. Not used here: it is part of
+        the cache key, so a bundle rewritten at the same path is read again.
+    bands : tuple[str, ...] | None
+        The bundle's names of the bands to read, in order. None reads every band.
+
+    Returns
+    -------
+    cov : np.ndarray
+        The covariance, see `read_cov_bundle`. Read-only.
+    window : np.ndarray
+        The window, see `read_cov_bundle`. Read-only.
     """
     _ = version
     with np.load(path) as bundle:

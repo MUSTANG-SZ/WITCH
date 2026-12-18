@@ -14,7 +14,9 @@ The paper's positions are one pixel off in both directions, higher in RA and low
 counted from 0 were converted to the sky as if counted from 1. They are compared with that taken out.
 
 Example:
-    python scripts/check_hincks_fit.py ~/outputs/hincks_A399-401/witch/A399-401/acty
+    python scripts/check_hincks_fit.py $WITCH_OUTROOT/A399-401/acty --w w --fig pulls.png
+
+See configs/A399-401/README.md for the runs it reads and what to expect.
 """
 
 import argparse

@@ -39,5 +39,12 @@ configs/MOOJ1142/grid_*.yaml
 reports/
 htmlcov/
 
+
+HANDOFF_NoiseMapCov.md
+configs/A399-401/README.md
+data/
+par_results_final_fit.dill
+par_results_fit19.dill
+
 # Unit test and simulation outputs (data products belong on the CI dev machine, not in git)
 unit_tests/unit_sim_results/

@@ -21,6 +21,14 @@ run `pip install .` from the root of the repository.
 A [pypi](https://pypi.org/) release is on the todo list so this will get
 even easier down the line.
 
+Some datasets and features need optional extras, installed with e.g. `pip install ".[act]"`:
+
+* `act`: `pixell`, for ACT maps and their measured covariance (`witch.covariance`).
+* `gpu`: JAX with CUDA, to run on an NVIDIA GPU. Run `witcher` with `JAX_PLATFORMS=cuda` to make sure the GPU is used.
+  Setting `MPI4JAX_USE_CUDA_MPI=0` silences `mpi4jax`'s warning if your MPI is not CUDA aware.
+* `camb`: CAMB, to make CMB spectra for `NoiseCMBMap`.
+* `minkasi`: `minkasi`, for MUSTANG-2 TODs.
+
 ## Environment Setup
 
 !!! warning
@@ -314,10 +322,44 @@ datasets:
     npass: 1 # How many passes of mapmaking to run
 ```
 
-#### ACT maps in several bands
+#### ACT maps with a measured covariance (`NoiseMapCov`)
 
-An ACT dataset can hold several frequency bands that are fit together with their measured cross-band covariance.
-List them in `bands` instead of setting `beam`, `prefactor` and the file globs for the dataset.
+For ACT (or any CAR) maps the noise model can be the covariance of the maps themselves, measured in empty sky around the
+cluster. It holds everything that isn't the cluster, including the CMB, foregrounds and instrument noise, along with
+the correlations between pixels and between bands. A dataset can have one band, such as a Compton-y map, or several
+frequency bands fit together with their cross-band covariance.
+
+**How the covariance is measured.** The cluster tile is a square of side `width` around `coords.x0, y0`, and the
+background tiles are squares of the same size around it. By default these are the 8 neighbouring tiles, named by
+compass direction (N, NE, E, ...). In each tile the maps are tapered at the edges, and their power and cross
+spectra are computed in 2D Fourier space. These are averaged over the background tiles and smoothed. Bands with
+`splits` also get a separate estimate of their noise from the differences between splits. All of this is saved as a
+"covariance bundle", which the noise model reads. The full list of options is in `witch.covariance.Settings`. The
+ones you are most likely to set are:
+
+| Option             | Default    | Meaning                                                                  |
+|--------------------|------------|--------------------------------------------------------------------------|
+| `width`            | 2.0        | Side of every tile in degrees                                            |
+| `background`       | auto       | The 8 neighbouring tiles, or a list of `{ra, dec}` tile centres          |
+| `exclude`          | []         | Automatic tiles to leave out, e.g. `[E, NW]`                             |
+| `apod_pix`         | 20         | Width of the taper at the tile edges in pixels                           |
+| `smooth_method`    | relative   | How the spectra are smoothed, `relative` or `direct`                     |
+| `smooth_total_pix` | 1.25       | Width of the smoothing in Fourier pixels, 0 for none                     |
+| `noise_type`       | inst       | Which pairs of bands get a noise estimate from splits                    |
+| `ks_min_p`         | null       | Drop background tiles that fail a normality test with p below this       |
+
+**Units.** The covariance is in the units of the maps, whatever those are. The model is in Compton y and the band's
+`prefactor` converts it to the units of the map: `get_da(z) * XMpc / me` for a y-map, times `y2K_CMB(freq, Te) * 1e6`
+for a map in uK_CMB, as in the example below.
+
+**Map offsets.** By default the noise model marginalises a constant offset in each map, so the maps' zero levels don't
+matter. This is its `mean_sigma` argument, the width of the prior on each offset, which is infinite by default. If the
+dataset fits its offsets instead (`offsets: True`), `WITCH` sets `mean_sigma` to 0.
+
+**χ².** The taper means that χ² has about `n_bands * sum(w**2)` degrees of freedom over the tile, with `w` the taper,
+rather than one per pixel. Noise that matches the covariance gives a reduced χ² near 1.
+
+List the bands in `bands` instead of setting `beam`, `prefactor` and the file globs for the dataset.
 Every band spells out all of its settings, nothing is shared between them:
 
 ```yaml
@@ -355,9 +397,14 @@ To drop a band that is in your `base` set it to null.
 A joint needlet map (`joint_map`) is at one frequency, so set `joint_map.band` to the band to map with the TODs.
 
 The maps are cut to the cluster tile of the bundle, so the model grid (`coords.r_map`) should cover that tile.
+They can be larger maps, even full-sky ones, as long as they cover the cluster and background tiles.
+A map that comes without an inverse variance map, like most y-maps, can use a map of ones on the same pixels: `NoiseMapCov`
+doesn't use it.
 A bundle made by `WITCH` is saved in `outroot/name/covariance` and reused as long as the maps and settings are the same.
 **Look at the plot of the tiles that is saved next to it**: background tiles with dust or other clusters in them bias the
 covariance, and no automatic test finds all of them. `notebooks/act_covariance.ipynb` shows how to check the tiles and the noise level.
+`configs/A399-401` (with a README that walks through reproducing Hincks et al. 2022) and `configs/J2336` are complete
+examples with a single y-map.
 
 This can be saved to a file somewhere, for conveniences sake lets assume the file is called `base.yaml`.
 Now we are ready a write a downstream configuration file.
@@ -492,9 +539,14 @@ chisq is 3578656.971706165
 After each round of fitting the model will be saved using [`dill`](https://pypi.org/project/dill/) and
 can be loaded with [`Model.load`](https://mustang-sz.github.io/WITCH/latest/reference/containers/#witch.containers.Model.load),
 the path to each file will be printed after each round. A `yaml` file with the fit model parameters will also be saved
-along side the `dill` file. In the case of HMC, the full sample chain will be saved as a `npz` file in the output directory.
+along side the `dill` file. If `mcmc.run` is True the chains are saved as `samples_mcmc.npz` in the output directory.
 The output directory also contains a copy of the configuration file including all the fields from the `base` configuration.
 
 The path to the output directory can sometimes be cumbersome as it includes the names of all fit parameters,
 luckily the last thing printed by `witcher` is the path with all your outputs!
 Any dataset specific outputs (ie: residual maps) will be in subdirectories labeled with the dataset name.
+
+Analyses that need more than one fit are done by running `witcher` on each config and then a script on the outputs.
+The scripts in `scripts/` take either a config or an output directory: `scripts/compare_bridge.py`, for example, fits a
+config with and without its bridge between two clusters. `configs/A399-401/README.md` is a worked example of the whole
+sequence: where to get the data, the order of the commands, and what the results should be.
