@@ -1,5 +1,5 @@
 """
-Check that the 1D line of sight table used for spherical structures
+Check that the 1D line of sight table used for spherical and elliptical structures
 agrees with the full 3D integration, for both the model and its gradient.
 """
 
@@ -10,6 +10,7 @@ import pytest
 from witch import core, grid
 
 A10 = [3.3, -2.7, 4.0, 0.3, 8.4, 1.18, 1.5e15, 0.31, 1.55, 5.49, 0.97]
+ISOBETA = [1.0, 1.0, 4.0, 20.0, 30.0, 35.0, 0.4, 0.7, 1e-3]
 # Non-parametric structure: 4 rbins, 4 amps, 4 pows, then dx, dy, dz, c
 N_RBINS = {"nonpara_power": 4}
 NONPARA = [10.0, 30.0, 60.0, 120.0, 0.7, 0.4, -0.3, -1.4, 3.3, -2.7, 4.0]
@@ -21,10 +22,31 @@ CASES = {
     ),
     "gnfw_rs": ({"gnfw_rs": 1}, [3.3, -2.7, 4.0, 8.4e-3, 60.0, 0.31, 1.55, 5.49, 0.97]),
     "sph_isobeta": ({"sph_isobeta": 1}, [3.3, -2.7, 4.0, 40.0, 0.3, 0.7, 1e-3]),
-    # Non-spherical stage 0 structure is still integrated in 3D and summed
-    "a10+isobeta": (
-        {"isobeta": 1, "a10": 1},
-        [1.0, 1.0, 4.0, 20.0, 30.0, 35.0, 0.4, 0.7, 1e-3] + A10,
+    # Elliptical, with the first axis both the shorter and the longer one
+    "isobeta": ({"isobeta": 1}, ISOBETA),
+    "isobeta_long": (
+        {"isobeta": 1},
+        [3.3, -2.7, 4.0, 45.0, 18.0, 25.0, -0.9, 0.7, 1e-3],
+    ),
+    "egnfw": (
+        {"egnfw": 1},
+        [3.3, -2.7, 4.0, 125.0, 90.0, 150.0, 0.4, 8.4, 1.18, 1.5e15]
+        + [0.31, 1.05, 5.49, 0.97],
+    ),
+    "ea10": (
+        {"ea10": 1},
+        [3.3, -2.7, 4.0, 1.0, 0.7, 1.2, 0.4, 8.4, 1.18, 1.5e15]
+        + [0.31, 1.05, 5.49, 0.97],
+    ),
+    "egaussian": (
+        {"egaussian": 1},
+        [3.3, -2.7, 4.0, 1.0, 0.7, 1.2, 0.4, 20.0, 1e-3],
+    ),
+    "isobeta+a10": ({"isobeta": 1, "a10": 1}, ISOBETA + A10),
+    # Structures without a table are still integrated in 3D and summed
+    "a10+cylindrical_beta": (
+        {"a10": 1, "cylindrical_beta": 1},
+        A10 + [1.0, 1.0, 4.0, 60.0, 0.4, 1e-3, 20.0, 0.7],
     ),
     "nonpara_power": ({"nonpara_power": 1}, NONPARA),
     "nonpara_power+a10": ({"nonpara_power": 1, "a10": 1}, NONPARA + A10),
@@ -90,3 +112,16 @@ def test_los_table_matches_3d(name):
         norm = jnp.maximum(jnp.linalg.norm(ref_grad[i]), 1e-2 * scale)
         err = jnp.linalg.norm(fast_grad[i] - ref_grad[i]) / norm
         assert err < GRAD_TOL.get(name, 2e-3), f"parameter {i}: {err}"
+
+
+@pytest.mark.parametrize("name", ["sph_isobeta", "isobeta"])
+def test_los_table_gradient_is_finite_at_the_centre(name):
+    """The gradient is finite, and matches 3D, with the centre exactly on a pixel."""
+    xyz = grid.make_grid(90.0, 1.0)
+    xyz = (xyz[0] - xyz[0][90], xyz[1] - xyz[1][:, 90:91], *xyz[2:])
+    counts, pars = CASES[name]
+    pars = [0.0, 0.0] + pars[2:]
+    _, ref = _run(counts, pars, False, xyz)
+    _, fast = _run(counts, pars, True, xyz)
+    assert jnp.all(jnp.isfinite(fast))
+    assert jnp.abs(fast - ref).max() < 1e-3 * jnp.abs(ref).max()
