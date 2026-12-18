@@ -1,0 +1,25 @@
+# '3xEllip-beta' of Hincks+2022: the bridge is a third elliptical beta model with beta = 4/3, along the line between the clusters
+base: A399-401.yaml
+
+paths:
+  subdir: 3ellip
+
+bridge:
+  structures:
+    ellip:
+      structure: "isobeta"
+      parameters:
+        dx_b: {value: "(44.69-44.608333)*3600*np.cos(np.deg2rad(13.39))", to_fit: True, priors: [-900, 1200]}
+        dy_b: {value: "(13.40-13.391667)*3600", to_fit: True, priors: [-1500, 1300]}
+        dz_b: {value: 0.0}
+        r_1_b: {value: 960.0, to_fit: True, priors: [60, 3000]}
+        r_2_b: {value: 768.0, to_fit: True, priors: [60, 3000]}
+        r_3_b: {value: 60.0}
+        theta_b: {value: "np.arctan2(0.542, 0.278*np.cos(np.deg2rad(13.30)))"}
+        beta_b: {value: "4/3"}
+        amp_b: {value: 0.02, to_fit: True, priors: [-1, 1]}
+
+metamodel:
+  models:
+    - clusters
+    - bridge

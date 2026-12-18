@@ -3,7 +3,8 @@ Fit a config with and without its bridge between two clusters and report the lik
 
 W = 2 log(max L_with / max L_without) is the drop in chi2 when the bridge model is added, the
 statistic of Hincks+2022 and Isopi+2025. The fit with the bridge can have several minima, so it is
-repeated from every starting value given with `--start`.
+repeated from every starting value given with `--start`, and from every combination of them if it is
+given for more than one parameter.
 
 Example:
     python scripts/compare_bridge.py configs/J2336/J2336_bridge.yaml --start r_c=60,120,200,400
@@ -12,6 +13,7 @@ Example:
 import argparse
 import json
 from copy import deepcopy
+from itertools import product
 from pathlib import Path
 
 import jax.numpy as jnp
@@ -41,9 +43,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--bridge", default="bridge", help="name of the bridge's model")
     p.add_argument(
         "--start",
-        default="",
+        action="append",
+        default=[],
         metavar="PAR=V1,V2,...",
-        help="starting values of one parameter of the bridge to try",
+        help="starting values of one parameter to try, can be repeated",
     )
     p.add_argument(
         "--set",
@@ -222,8 +225,11 @@ def main() -> None:
     for entry in args.set:
         key, value = entry.split("=", 1)
         set_entry(cfg, key, yaml.safe_load(value))
-    name, _, values = args.start.partition("=")
-    starts = [{name: float(v)} for v in values.split(",")] if values else [{}]
+    grid = {}
+    for entry in args.start:
+        name, _, values = entry.partition("=")
+        grid[name] = [float(v) for v in values.split(",")]
+    starts = [dict(zip(grid, values)) for values in product(*grid.values())]
     out = compare(cfg, args.bridge, starts[:1] if args.debug else starts)
     print(
         f"\nW {out['W']:.2f}, p-value {out['pvalue']:.2e}, {out['sigma']:.2f} sigma, "

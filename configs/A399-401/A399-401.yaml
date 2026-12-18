@@ -1,0 +1,110 @@
+# A399 and A401 in the ACT+Planck Compton-y map of Hincks+2022 (act_planck_sr_br_1.0_s19_y_map.fits), with the models and
+# the covariance of the paper. This is 'Ellip-beta, no bridge': two elliptical beta models. The configs that add a bridge
+# are based on this one:
+#   A399-401_mesa.yaml       'Ellip-beta+mesa', the paper's best model
+#   A399-401_circ_mesa.yaml  'Circ-beta+mesa'
+#   A399-401_3ellip.yaml     '3xEllip-beta'
+# The paper also fits a plane to the background. Here it is a constant, which the noise model marginalises.
+# paths.maps has a link to the y-map (y_map.fits) and a map of ones on the same pixels, since it has no ivar (ones.fits).
+name: A399-401
+fit: True
+par_offset: 1.0
+n_rounds: 2
+
+constants:
+  z: 0.072735 # Mean of the clusters, it only sets the unit of the amplitudes
+
+paths:
+  maps: /home/jorlo/outputs/hincks_A399-401
+  outroot: ""
+  subdir: ellip
+
+# The centre is that of the pixel in the middle of the map. The grid has to cover the 2.1 degree tile.
+coords:
+  r_map: "66*60."
+  dr: "20." # 30 changes W by 0.7
+  dz: "40."
+  x0: "np.deg2rad(44.608333333)"
+  y0: "np.deg2rad(13.391666667)"
+
+datasets:
+  acty:
+    cov_bundle: null
+    covariance: # The choices of the paper
+      width: 2.1283 # 255 pixels
+      exclude: [E] # Dust
+      apod_pix: 29
+      smooth_method: direct
+      smooth_total_pix: 1.5
+    bands:
+      y:
+        map: y_map.fits
+        ivar: ones.fits
+        beam: {fwhm1: "99", amp1: 1.0, fwhm2: "99", amp2: 0.0} # 1.65 arcmin
+        prefactor: "float(wu.get_da(cfg['constants']['z'])*wu.XMpc/wu.me)"
+    noise:
+      class: "wn.NoiseMapCov"
+      args: "[]"
+      kwargs: "{'path': cfg['datasets']['acty']['cov_bundle'], 'bands': 'self.name'}"
+    funcs:
+      get_files: "amf.get_files"
+      load: "amf.load_maps"
+      get_info: "amf.get_info"
+      make_metadata: "amf.make_metadata"
+      preproc: "amf.preproc"
+      postproc: "amf.postproc"
+      postfit: "amf.postfit"
+
+# Starting values from Table 2 of the paper: r_1 is r_c, r_2 is R r_c and theta is minus theirs. Their amplitude is the
+# peak y, here it is that of the pressure. The line of sight core r_3 is degenerate with the amplitude, so it is fixed.
+# A small one puts the end of the grid at 66 cores, where the rest of the integral is constant over the map.
+clusters:
+  structures:
+    a401:
+      structure: "isobeta"
+      parameters:
+        dx_401: {value: "(44.750-44.608333)*3600*np.cos(np.deg2rad(13.39))", to_fit: True, priors: [0, 1000]}
+        dy_401: {value: "(13.569-13.391667)*3600", to_fit: True, priors: [0, 1300]}
+        dz_401: {value: 0.0}
+        r_1_401: {value: 144.0, to_fit: True, priors: [20, 1000]}
+        r_2_401: {value: 111.0, to_fit: True, priors: [20, 1000]}
+        r_3_401: {value: 60.0}
+        theta_401: {value: "np.deg2rad(61)", to_fit: True, priors: [0, 1.5707963]}
+        beta_401: {value: 0.73, to_fit: True, priors: [0.4, 4]}
+        amp_401: {value: 0.1, to_fit: True, priors: [0, 10]}
+    a399:
+      structure: "isobeta"
+      parameters:
+        dx_399: {value: "(44.474-44.608333)*3600*np.cos(np.deg2rad(13.39))", to_fit: True, priors: [-1000, 0]}
+        dy_399: {value: "(13.030-13.391667)*3600", to_fit: True, priors: [-2000, -700]}
+        dz_399: {value: 0.0}
+        r_1_399: {value: 162.0, to_fit: True, priors: [20, 1000]}
+        r_2_399: {value: 141.0, to_fit: True, priors: [20, 1000]}
+        r_3_399: {value: 60.0}
+        theta_399: {value: "np.deg2rad(53)", to_fit: True, priors: [0, 1.5707963]}
+        beta_399: {value: 0.74, to_fit: True, priors: [0.4, 4]}
+        amp_399: {value: 0.06, to_fit: True, priors: [0, 10]}
+
+metamodel:
+  models:
+    - clusters
+
+fitting:
+  maxiter: 100
+  chitol: 1e-5
+
+# On a GPU (venv witch-gpu, JAX_PLATFORMS=cuda). The priors of the paper are flat in peak y, r_c and R with R < 1, which
+# scripts/check_hincks_fit.py gets by weighting the samples.
+mcmc:
+  run: True
+  method: mh
+  num_steps: 40000
+  num_chains: 4
+  burn_in: 0.2
+  chain_mode: vmap
+
+imports:
+  numpy: np
+  astropy.units: u
+  witch.noise: wn
+  witch.external.act_map.funcs: amf

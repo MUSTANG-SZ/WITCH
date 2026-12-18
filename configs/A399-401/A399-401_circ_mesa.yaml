@@ -1,0 +1,33 @@
+# 'Circ-beta+mesa' of Hincks+2022, with circular clusters
+base: A399-401_mesa.yaml
+
+paths:
+  subdir: circ_mesa
+
+circ_clusters:
+  structures:
+    a401:
+      structure: "sph_isobeta"
+      parameters:
+        dx_401: {value: "(44.750-44.608333)*3600*np.cos(np.deg2rad(13.39))", to_fit: True, priors: [0, 1000]}
+        dy_401: {value: "(13.572-13.391667)*3600", to_fit: True, priors: [0, 1300]}
+        dz_401: {value: 0.0}
+        r_401: {value: 144.0, to_fit: True, priors: [20, 1000]}
+        theta_401: {value: 0.0}
+        beta_401: {value: 0.83, to_fit: True, priors: [0.4, 4]}
+        amp_401: {value: 0.06, to_fit: True, priors: [0, 10]}
+    a399:
+      structure: "sph_isobeta"
+      parameters:
+        dx_399: {value: "(44.473-44.608333)*3600*np.cos(np.deg2rad(13.39))", to_fit: True, priors: [-1000, 0]}
+        dy_399: {value: "(13.030-13.391667)*3600", to_fit: True, priors: [-2000, -700]}
+        dz_399: {value: 0.0}
+        r_399: {value: 174.0, to_fit: True, priors: [20, 1000]}
+        theta_399: {value: 0.0}
+        beta_399: {value: 0.80, to_fit: True, priors: [0.4, 4]}
+        amp_399: {value: 0.035, to_fit: True, priors: [0, 10]}
+
+metamodel:
+  models:
+    - circ_clusters
+    - bridge
