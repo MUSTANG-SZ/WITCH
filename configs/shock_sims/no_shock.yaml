@@ -44,7 +44,7 @@ model:
           value: .3081
           to_fit: False 
         alpha:
-          value: 1.551
+          value: 1.051
         beta:
           value: 5.4905
         z:

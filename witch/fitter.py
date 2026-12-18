@@ -25,6 +25,7 @@ import yaml
 from mpi4py import MPI
 from typing_extensions import Any, Unpack
 
+from . import utils as wu
 from .containers import MetaModel, Model_xfer
 from .containers.metamodel import _compute_metadata_map, _compute_par_map_and_pars
 from .fitting import run_lmfit, run_mcmc
@@ -197,8 +198,9 @@ def process_tods(cfg, dataset, metamodel):
     for i, tod in enumerate(todvec.iter_data()):
         if sim:
             if cfg["wnoise"]:
+                # The +-1 sigma percentiles of the differences, which are sqrt(2) noisier
                 temp = jnp.percentile(
-                    jnp.diff(tod.data, axis=-1), jnp.array([33.0, 68.0]), axis=-1
+                    jnp.diff(tod.data, axis=-1), jnp.array([15.87, 84.13]), axis=-1
                 )
                 scale = (temp[1] - temp[0]) / jnp.sqrt(8)
                 # Each TOD needs its own key, otherwise TODs with the same shape
@@ -224,41 +226,6 @@ def process_tods(cfg, dataset, metamodel):
     return todvec
 
 
-def resolve_noise_args(imap, args: tuple, kwargs: dict) -> tuple[list, dict]:
-    """
-    Evaluate noise arguments that refer to the map, like `compute_noise` does.
-
-    Note
-    ----
-    This is a temporary copy of the `self...` evaluation inside jitkasi's
-    `WCSMap.compute_noise`, needed because the sim calls a noise model's `sample` directly.
-    Once jitkasi exposes that evaluation as a public helper, import it from there and delete
-    this function (and its use in `process_maps`). Until then keep the two in step: a string
-    argument that starts with `self` is evaluated with `self` set to the map.
-
-    Parameters
-    ----------
-    imap : WCSMap
-        The map that `self` refers to in the arguments.
-    args : tuple
-        Positional noise arguments, strings starting with `self` are evaluated.
-    kwargs : dict
-        Keyword noise arguments, string values starting with `self` are evaluated.
-
-    Returns
-    -------
-    args : list
-        The evaluated positional arguments.
-    kwargs : dict
-        The evaluated keyword arguments.
-    """
-
-    def ev(a):
-        return eval(a, {"self": imap}) if isinstance(a, str) and a[:4] == "self" else a
-
-    return [ev(a) for a in args], {k: ev(v) for k, v in kwargs.items()}
-
-
 def _group_noise_args(group, args, kwargs):
     def resolve(value):
         if isinstance(value, str) and value.startswith("self"):
@@ -270,9 +237,64 @@ def _group_noise_args(group, args, kwargs):
     }
 
 
+def _sim_noise(cfg, dataset, group, key, sim_noise_kwargs=None):
+    """
+    Draw the noise of a map sim for every map of a group.
+
+    Parameters
+    ----------
+    cfg : dict
+        The config, `wnoise` forces white noise from the ivar maps.
+    dataset : DataSet
+        The map dataset, for its noise class and arguments.
+    group : Group
+        The group of maps to draw noise for. An all zero ivar is replaced by `default_ivar`.
+    key : jax.Array
+        PRNG key for this group.
+    sim_noise_kwargs : dict, optional
+        Overrides for the noise kwargs, see `process_maps`.
+
+    Returns
+    -------
+    noise : tuple[jax.Array, ...]
+        One noise map per map of the group. A noise model with a `sample` method draws them
+        together, so correlated bands get correlated noise. Otherwise they are white.
+    """
+    for imap in group:
+        if jnp.all(imap.ivar == 0):
+            print_once(
+                f"ivar for map {imap.name} is all 0! Filling with a dummy value but you should check your maps!"
+            )
+            imap.ivar = imap.ivar.at[:].set(cfg.get("default_ivar", 1e8))
+    sample = getattr(dataset.noise_class, "sample", None)
+    if sample is not None and not cfg["wnoise"]:
+        args, kwargs = _group_noise_args(
+            group, dataset.noise_args, dataset.noise_kwargs
+        )
+        # Lets a sim use a different noise model than the fit, to test a mismatch
+        kwargs |= sim_noise_kwargs or {}
+        return tuple(sample(key, group.data, *args, **kwargs))
+    if not cfg["wnoise"]:
+        print_once("Noise model cannot be sampled... simming map with white noise")
+    noise = []
+    for j, imap in enumerate(group):
+        # Pixels with ivar == 0 have no weight in the likelihood, so leave them noiseless
+        # rather than letting an inf noise level propagate into the data
+        good = imap.ivar > 0
+        scale = jnp.where(good, 1.0 / jnp.sqrt(jnp.where(good, imap.ivar, 1.0)), 0.0)
+        print("Map noise: ", float(jnp.mean(scale[good])))
+        white = jax.random.normal(
+            jax.random.fold_in(key, j), imap.data.shape, imap.data.dtype
+        )
+        noise.append(white * scale)
+    return tuple(noise)
+
+
 def process_maps(cfg, dataset, metamodel, sim_noise_kwargs=None):
     """
     Prepare the maps of a dataset: simulate them if requested and compute the noise model.
+    A sim replaces each map with noise plus the model. The noise is drawn per group with
+    the key `sim_seed` folded with the group's index, see `_sim_noise`.
 
     Parameters
     ----------
@@ -297,58 +319,28 @@ def process_maps(cfg, dataset, metamodel, sim_noise_kwargs=None):
     sim = cfg.get("sim", False)
     if metamodel is None and sim:
         raise ValueError("metamodel cannot be None when simming!")
-    metamodel_cur = metamodel
-    xfer = info.get("info", "")
-    if xfer:
-        metamodel_cur = deepcopy(metamodel)
-        metamodel_cur.models = tuple(
-            Model_xfer.from_parent(model, xfer) for model in metamodel_cur.models
-        )
-
-    dset_ind = metamodel_cur.get_dataset_ind(dataset.name)
-    for i, imap in enumerate(mapset.iter_data()):
-        if sim:
-            if jnp.all(imap.ivar == 0):
-                print_once(
-                    f"ivar for map {imap.name} is all 0! Filling with a dummy value but you should check your maps!"
-                )
-                imap.ivar = imap.ivar.at[:].set(cfg.get("default_ivar", 1e8))
-            # Pixels with ivar == 0 have no weight in the likelihood, so leave them noiseless
-            # rather than letting an inf noise level propagate into the data
-            good = imap.ivar > 0
-            scale = jnp.where(
-                good, 1.0 / jnp.sqrt(jnp.where(good, imap.ivar, 1.0)), 0.0
+    if sim:
+        metamodel_cur = metamodel
+        xfer = info.get("info", "")
+        if xfer:
+            metamodel_cur = deepcopy(metamodel)
+            metamodel_cur.models = tuple(
+                Model_xfer.from_parent(model, xfer) for model in metamodel_cur.models
             )
-            print("Map noise: ", float(jnp.mean(scale[good])))
-            sample = getattr(dataset.noise_class, "sample", None)
-            if sample is not None and not cfg["wnoise"]:
-                # The noise model can draw its own correlated noise (e.g. NoiseCMBMap)
-                args, kwargs = resolve_noise_args(
-                    imap, dataset.noise_args, dataset.noise_kwargs
-                )
-                # Lets a sim use a different noise model than the fit, to test a mismatch
-                kwargs |= sim_noise_kwargs or {}
-                key = jax.random.key(cfg.get("sim_seed", 0))
-                imap.data = sample(key, imap.data, *args, **kwargs)
-            else:
-                imap.data = (
-                    jax.random.normal(
-                        jax.random.key(cfg.get("sim_seed", 0)),
-                        shape=imap.data.shape,
-                        dtype=imap.data.dtype,
-                    )
-                    * scale
-                )
-                if not cfg["wnoise"]:
-                    print_once(
-                        "Noise model cannot be sampled... simming map with white noise"
-                    )
-
-            pred = metamodel_cur.model_proj(dset_ind, i)
-            imap.data = imap.data + pred
-        print("Map scale: ", jnp.mean(jnp.abs(imap.data)))
-
-    for group in mapset:
+        dset_ind = metamodel_cur.get_dataset_ind(dataset.name)
+        seed = jax.random.key(cfg.get("sim_seed", 0))
+        rank, nproc = mapset.comm.Get_rank(), mapset.comm.Get_size()
+    i = 0
+    for g, group in enumerate(mapset):
+        if sim:
+            # Each group gets its own key, so maps of the same shape get different noise
+            key = jax.random.fold_in(seed, rank + nproc * g)
+            noise = _sim_noise(cfg, dataset, group, key, sim_noise_kwargs)
+            for imap, nmap in zip(group, noise):
+                imap.data = nmap + metamodel_cur.model_proj(dset_ind, i)
+                i += 1
+        for imap in group:
+            print("Map scale: ", jnp.mean(jnp.abs(imap.data)))
         args, kwargs = _group_noise_args(
             group, dataset.noise_args, dataset.noise_kwargs
         )
@@ -387,12 +379,6 @@ def _fit_names(metamodel: MetaModel) -> list[str]:
 
 
 def get_outdir(cfg, metamodel, nonpara=False):
-    outroot = cfg["paths"]["outroot"]
-    if not os.path.isabs(outroot):
-        outroot = os.path.join(
-            os.environ.get("WITCH_OUTROOT", os.environ["HOME"]), outroot
-        )
-
     name = ""
     if metamodel is not None:
         # One offset per map would make the path very long, the model name says enough
@@ -407,7 +393,7 @@ def get_outdir(cfg, metamodel, nonpara=False):
     # Keep fits to different data (e.g. M2 only vs M2+ACT) apart.
     # Use the config rather than metamodel.datasets, which only has this rank's datasets.
     dsets = "+".join(cfg.get("datasets", {}).keys())
-    outdir = os.path.join(outroot, cfg["name"], dsets, name)
+    outdir = os.path.join(wu.get_outroot(cfg), cfg["name"], dsets, name)
 
     if "subdir" in cfg["paths"]:
         outdir = os.path.join(outdir, cfg["paths"]["subdir"])
@@ -615,7 +601,7 @@ def _run_fit(
     if float(lmd) > 0:
         print_once(
             "WARNING: final lambda > 0, this round's fit has likely not converged. "
-            "The errors below are from the damped curvature and are underestimated."
+            "The parameters below are not at the minimum, so their errors can be off too."
         )
 
     print_once(metamodel)

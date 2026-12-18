@@ -1,21 +1,25 @@
 """
 Noise models for maps where the CMB is a significant noise source.
-The CMB power spectrum is the lensed TT spectrum of the Planck 2018 cosmology, stored in
-`witch/data/lensed_tt_planck2018.npz`, so CAMB is not needed by default. To use another
-cosmology generate a spectrum with `generate_lensed_dl` (needs the optional `camb` extra) and
-pass it as `dl` to `cmb_cl`, `cmb_covariance` or `NoiseCMBMap`, see `scripts/make_lensed_dl.py`
-to store one. CAMB also covers the scales above the patch size that a covariance measured
-from a map cannot.
-Note
-----
-This is an interim model that is expected to be replaced by the multi-frequency
-`NoiseMapCov` model, which takes cross-covariance files for every pair of datasets.
-See the PR that added this module for what the replacement has to keep or change
-(the `sample` hook in `fitter.process_maps`, `resolve_noise_args`, `sim_seed` and
-`sim_noise_kwargs`). The stored CMB spectrum is still useful there for the scales
-above the patch size.
+
+`NoiseMapCov` is the main model: a stationary, multi-band noise in Fourier space built from the
+measured total covariance (CMB, foregrounds and instrument noise) of every pair of bands, as
+written by the ACT/SO covariance pipeline (`Noise-Covariance-Modification-for-WITCH`, see
+`read_cov_bundle` for the bundle format). The bands of a dataset are the maps of one jitkasi
+`Group` and it applies the band-by-band inverse covariance to all of them jointly.
+
+`NoiseCMBMap` and `NoiseSpectrum` are interim dense models, only usable on maps of about
+40x40 pixels. The CMB power spectrum `NoiseCMBMap` uses is the lensed TT spectrum of the
+Planck 2018 cosmology, stored in `witch/data/lensed_tt_planck2018.npz`, so CAMB is not needed by
+default. To use another cosmology generate a spectrum with `generate_lensed_dl` (needs the
+optional `camb` extra) and pass it as `dl` to `cmb_cl`, `cmb_covariance` or `NoiseCMBMap`, see
+`scripts/make_lensed_dl.py` to store one.
+
+Noise models with a `sample` classmethod can draw noise for map sims, see
+`witch.fitter.process_maps`. `sample` takes the same arguments as `compute` and returns one
+realisation for every map of a group, so correlated bands are drawn together.
 """
 
+import os
 import warnings
 from collections.abc import Sequence
 from functools import lru_cache
@@ -28,6 +32,9 @@ import numpy as np
 from jax import jit
 from jax.tree_util import register_pytree_node_class
 from scipy.special import j0
+
+# The covariances span many orders of magnitude, so keep float64 also when used outside WITCH
+jax.config.update("jax_enable_x64", True)
 
 LENSED_TT_FILE = Path(__file__).parent / "data" / "lensed_tt_planck2018.npz"
 # Planck 2018 TT,TE,EE+lowE+lensing parameters used for the stored spectrum
@@ -268,6 +275,34 @@ def noise_covariance(power: np.ndarray, ix: np.ndarray, iy: np.ndarray) -> np.nd
     return cov
 
 
+def _one(x: Any, name: str) -> Any:
+    """
+    The single item of a group argument for a noise model that only takes one map.
+
+    Parameters
+    ----------
+    x : Any
+        A tuple with one entry per map of the group, or a value shared by the group.
+    name : str
+        Name of the noise model, for the error message.
+
+    Returns
+    -------
+    item : Any
+        `x[0]` if `x` is a tuple, otherwise `x`.
+
+    Raises
+    ------
+    ValueError
+        If `x` is a tuple with more than one entry.
+    """
+    if not isinstance(x, tuple):
+        return x
+    if len(x) != 1:
+        raise ValueError(f"{name} expects a group containing one map")
+    return x[0]
+
+
 @register_pytree_node_class
 class NoiseCMBMap:
     """
@@ -334,14 +369,8 @@ class NoiseCMBMap:
         noise_model : NoiseCMBMap
             The noise model.
         """
-        if len(dat) != 1 or len(ivar) != 1:
-            raise ValueError("NoiseCMBMap expects a group containing one map")
-        if isinstance(pix_deg, tuple):
-            if len(pix_deg) != 1:
-                raise ValueError("NoiseCMBMap expects one pixel size")
-            pix_deg = pix_deg[0]
-        dat = dat[0]
-        ivar = np.asarray(ivar[0], dtype=float).ravel()
+        dat, pix_deg = _one(dat, "NoiseCMBMap"), _one(pix_deg, "NoiseCMBMap")
+        ivar = np.asarray(_one(ivar, "NoiseCMBMap"), dtype=float).ravel()
         white = np.where(ivar > 0, 1.0 / np.where(ivar > 0, ivar, 1.0), 1e12)
         cov = cmb_scale * cmb_covariance(
             dat.shape, abs(float(pix_deg)) * 60.0, **kwargs
@@ -353,13 +382,13 @@ class NoiseCMBMap:
     def sample(
         cls,
         key: jax.Array,
-        dat: jnp.ndarray,
-        ivar: jnp.ndarray,
-        pix_deg: float,
+        dat: tuple[jnp.ndarray, ...],
+        ivar: tuple[jnp.ndarray, ...],
+        pix_deg: float | tuple[float, ...],
         cmb_scale: float = 1.0,
         mean_sigma: float = 0.0,
         **kwargs: Any,
-    ) -> jnp.ndarray:
+    ) -> tuple[jnp.ndarray, ...]:
         """
         Draw a noise realisation from the same model `compute` uses, minus the mean prior.
         The ivar weighted mean is removed to match `load_maps`, and pixels with no weight are zeroed.
@@ -367,11 +396,11 @@ class NoiseCMBMap:
         ----------
         key : jax.Array
             PRNG key.
-        dat : jax.Array
-            The map, only used for its shape.
-        ivar : jax.Array
-            Inverse variance of the white noise per pixel.
-        pix_deg : float
+        dat : tuple[jax.Array, ...]
+            The group's one map, only used for its shape.
+        ivar : tuple[jax.Array, ...]
+            Inverse variance of the white noise per pixel of the map.
+        pix_deg : float | tuple[float, ...]
             Pixel size in degrees (sign is ignored).
         cmb_scale : float, default: 1.0
             Multiplier on the CMB covariance.
@@ -381,11 +410,12 @@ class NoiseCMBMap:
             Passed to `cmb_covariance`, e.g. `fwhm_arcmin` or `dl`.
         Returns
         -------
-        noise : jax.Array
-            A noise map with the shape of `dat`.
+        noise : tuple[jax.Array, ...]
+            A noise map with the shape of the map, in a one-entry tuple.
         """
         _ = mean_sigma
-        ivar = np.asarray(ivar, dtype=float).ravel()
+        dat, pix_deg = _one(dat, "NoiseCMBMap"), _one(pix_deg, "NoiseCMBMap")
+        ivar = np.asarray(_one(ivar, "NoiseCMBMap"), dtype=float).ravel()
         good = ivar > 0
         cov = cmb_scale * cmb_covariance(
             dat.shape, abs(float(pix_deg)) * 60.0, **kwargs
@@ -396,7 +426,7 @@ class NoiseCMBMap:
         white = np.asarray(jax.random.normal(key, (ivar.size,)))
         noise = vecs @ (np.sqrt(np.clip(vals, 0, None)) * white)
         noise -= np.sum(noise * ivar) / np.sum(ivar)
-        return jnp.asarray(np.where(good, noise, 0.0).reshape(dat.shape))
+        return (jnp.asarray(np.where(good, noise, 0.0).reshape(dat.shape)),)
 
     def tree_flatten(self) -> tuple[tuple, tuple[int, int]]:
         return (self.ninv,), self.shape
@@ -448,9 +478,7 @@ class NoiseSpectrum(NoiseCMBMap):
             The noise model.
         """
         _ = (ivar, pix_deg)
-        if len(dat) != 1:
-            raise ValueError("NoiseSpectrum expects a group containing one map")
-        dat = dat[0]
+        dat = _one(dat, "NoiseSpectrum")
         warnings.warn(
             "NoiseSpectrum is an interim, stationary-noise approximation kept for comparisons "
             "and is not the ACT noise model; do not use it for science results.",
@@ -467,3 +495,352 @@ class NoiseSpectrum(NoiseCMBMap):
 
     # Cannot draw noise, so map sims fall back to white noise rather than using the CMB model
     sample = None
+
+
+def read_cov_bundle(
+    path: str | Path, bands: Sequence[str] | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    r"""
+    Read a total covariance bundle of the ACT/SO covariance pipeline in map units and WITCH's layout.
+
+    The bundle (`covariances.npz`) holds `cov`, the total covariance $C_{ab}(k)$ of every pair of
+    datasets (bands) on one tile, with shape `(n, n, ny, nx)` in numpy FFT order (no fftshift),
+    the apodisation `window` $w$ of the tile, the `datasets` names and the tile's `shape` and
+    `wcs_header`, in the units of the maps, as `witch.covariance` makes it. Its convention is
+    $C_{ab}(k) = F(a w) F(b w)^* / \langle w^2 \rangle$ with the unnormalised `numpy.fft.fft2`,
+    so white noise of pixel variance $s^2$ has $C = s^2 n_{pix}$.
+    The result is cached, so a fit that recomputes its noise model does not read it again.
+
+    Parameters
+    ----------
+    path : str | Path
+        Path to the bundle.
+    bands : Sequence[str] | None, default: None
+        Names from the bundle's `datasets` to use, in the order of the maps they are applied to.
+        None uses every band in the bundle's order.
+
+    Returns
+    -------
+    cov : np.ndarray
+        $C_{ab}(k)$ in map units squared with shape `(n, n, nx, ny)`, transposed to match maps
+        loaded as `(x, y)` (see `witch.external.act_map.funcs.load_maps`). It is made exactly
+        Hermitian across bands and to satisfy $C(-k) = C(k)^*$, as for a real stationary field.
+        Read only.
+    window : np.ndarray
+        The apodisation window with shape `(nx, ny)`. Read only.
+
+    Raises
+    ------
+    KeyError
+        If a name in `bands` is not one of the bundle's `datasets`.
+    ValueError
+        If the bundle is not in map units: its `flux_factor` is not 1, as in the Jy/sr bundles
+        of the original covariance pipeline.
+    """
+    # The file's time and size are in the key so a rewritten bundle is read again
+    stat = os.stat(path)
+    return _read_cov_bundle(
+        str(path),
+        (stat.st_mtime_ns, stat.st_size),
+        None if bands is None else tuple(bands),
+    )
+
+
+@lru_cache(maxsize=4)
+def _read_cov_bundle(
+    path: str,
+    version: tuple[int, int],
+    bands: tuple[str, ...] | None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Read a covariance bundle, cached. `read_cov_bundle` calls this with hashable
+    arguments; see it for what is returned and raised.
+
+    Parameters
+    ----------
+    path : str
+        Path to the bundle.
+    version : tuple[int, int]
+        The file's modification time in ns and size in bytes. Not used here: it is part of
+        the cache key, so a bundle rewritten at the same path is read again.
+    bands : tuple[str, ...] | None
+        The bundle's names of the bands to read, in order. None reads every band.
+
+    Returns
+    -------
+    cov : np.ndarray
+        The covariance, see `read_cov_bundle`. Read-only.
+    window : np.ndarray
+        The window, see `read_cov_bundle`. Read-only.
+    """
+    _ = version
+    with np.load(path) as bundle:
+        if "flux_factor" in bundle.files and np.any(bundle["flux_factor"] != 1):
+            raise ValueError(
+                f"{path} is not in map units, its flux factors are {bundle['flux_factor']} "
+                "(e.g. Jy/sr from the original covariance pipeline): make it again with "
+                "witch.covariance"
+            )
+        names = [str(d) for d in bundle["datasets"]]
+        if bands is None:
+            idx = list(range(len(names)))
+        else:
+            missing = [b for b in bands if b not in names]
+            if missing:
+                raise KeyError(f"Bands {missing} are not in {path}, which has {names}")
+            idx = [names.index(b) for b in bands]
+        cov = bundle["cov"][np.ix_(idx, idx)]
+        window = np.asarray(bundle["window"], dtype=float)
+    # The bundle is in the FITS (y, x) layout, maps are loaded as (x, y)
+    cov, window = np.swapaxes(cov, -1, -2), window.T.copy()
+    cov = (cov + np.conj(np.swapaxes(cov, 0, 1))) / 2
+    # Value at -k, numpy FFT order puts it at index (-k) mod n on each axis
+    cov_neg = np.roll(np.flip(cov, (-2, -1)), 1, (-2, -1))
+    cov = (cov + np.conj(cov_neg)) / 2
+    cov.setflags(write=False)
+    window.setflags(write=False)
+    return cov, window
+
+
+@register_pytree_node_class
+class NoiseMapCov:
+    r"""
+    Multi-band stationary noise model from a measured total covariance in Fourier space.
+
+    The covariance $C_{ab}(k)$ of every pair of bands comes from the ACT/SO covariance pipeline,
+    see `read_cov_bundle`. The bands are the maps of one jitkasi `Group`, in the order of `bands`,
+    and must be on exactly the bundle's tile. With the residual $r_a$ of band $a$ and the bundle's
+    window $w$, $d_a(k) = F(w r_a)(k)$ and
+
+    $$
+    \chi^2 = \sum_k d(k)^\dagger C(k)^{-1} d(k), \qquad
+    N^{-1} r = w \, \mathrm{Re}\left[n_{pix} F^{-1}\left(C^{-1} F(w r)\right)\right],
+    $$
+
+    with $F$ the unnormalised FFT. There is no $1 / \langle w^2 \rangle$ as in the covariance: that
+    corrects the power of noise that fills the tile for the taper, but a source in the middle of the
+    tile loses nothing to it, so it would make errors too small by $\langle w^2 \rangle^{1/2}$
+    (white noise would weigh pixels by more than its inverse variance). The degrees of freedom
+    of $\chi^2$ are then $n \sum w^2$ for $n$ bands rather than the number of pixels. Each band's map offset can be marginalised over with a prior of
+    width `mean_sigma`, applied with the Woodbury identity. This is a registered pytree.
+
+    Attributes
+    ----------
+    kernel : jax.Array
+        $n_{pix} C(k)^{-1}$ on the `rfft2` half plane, shape
+        `(n, n, nx, ny // 2 + 1)`. A child of the pytree.
+    window : jax.Array
+        The apodisation window $w$, shape `(nx, ny)`. A child of the pytree.
+    offsets : jax.Array | None
+        $N_0^{-1} T$, the noise model without the offset prior applied to each band's unit
+        offset template, shape `(n, n, nx, ny)` (template, band, x, y).
+        None if the offsets are not marginalised. A child of the pytree.
+    offset_weight : jax.Array | None
+        $(\sigma^{-2} I + T^T N_0^{-1} T)^{-1}$, shape `(n, n)`. None if `offsets` is.
+        A child of the pytree.
+    shape : tuple[int, int]
+        Shape of the maps, `(nx, ny)`. Static pytree data.
+    """
+
+    def __init__(
+        self,
+        kernel: jax.Array,
+        window: jax.Array,
+        offsets: jax.Array | None,
+        offset_weight: jax.Array | None,
+        shape: tuple[int, int],
+    ):
+        self.kernel = kernel
+        self.window = window
+        self.offsets = offsets
+        self.offset_weight = offset_weight
+        self.shape = shape
+
+    def _apply_cov(self, dat: jax.Array) -> jax.Array:
+        """
+        Apply the inverse covariance without the offset prior, $N_0^{-1}$.
+
+        Parameters
+        ----------
+        dat : jax.Array
+            The bands stacked, shape `(n, nx, ny)`.
+
+        Returns
+        -------
+        dat_filt : jax.Array
+            $N_0^{-1}$ `dat`, shape `(n, nx, ny)`.
+        """
+        ft = jnp.fft.rfft2(self.window * dat)
+        ft = jnp.einsum("abxy,bxy->axy", self.kernel, ft)
+        return self.window * jnp.fft.irfft2(ft, s=self.shape)
+
+    @jit
+    def apply_noise(self, dat: tuple[jax.Array, ...]) -> tuple[jax.Array, ...]:
+        """
+        Apply the inverse covariance to the maps of a group.
+
+        Parameters
+        ----------
+        dat : tuple[jax.Array, ...]
+            One map per band, each with shape `self.shape`.
+
+        Returns
+        -------
+        dat_filt : tuple[jax.Array, ...]
+            $N^{-1}$ `dat`, with the same shapes as `dat`.
+        """
+        if len(dat) != self.kernel.shape[0]:
+            raise ValueError(
+                f"NoiseMapCov has {self.kernel.shape[0]} bands, got {len(dat)} maps"
+            )
+        stacked = jnp.stack(dat)
+        out = self._apply_cov(stacked)
+        if self.offsets is not None:
+            proj = jnp.einsum("tbxy,bxy->t", self.offsets, stacked)
+            out = out - jnp.einsum(
+                "tbxy,t->bxy", self.offsets, self.offset_weight @ proj
+            )
+        return tuple(out)
+
+    @staticmethod
+    def _check_maps(dat: tuple[jax.Array, ...], cov: np.ndarray) -> None:
+        """
+        Check that a group's maps match the bands and tile of a covariance.
+
+        Parameters
+        ----------
+        dat : tuple[jax.Array, ...]
+            The maps of the group.
+        cov : np.ndarray
+            The covariance from `read_cov_bundle`, shape `(n, n, nx, ny)`.
+
+        Raises
+        ------
+        ValueError
+            If the number of maps or their shape does not match.
+        """
+        if len(dat) != cov.shape[0]:
+            raise ValueError(
+                f"The covariance has {cov.shape[0]} bands but the group has {len(dat)} maps, "
+                "select the group's bands with `bands`"
+            )
+        for d in dat:
+            if tuple(d.shape) != cov.shape[2:]:
+                raise ValueError(
+                    f"Map of shape {tuple(d.shape)} is not on the covariance tile {cov.shape[2:]}, "
+                    "the data must be cut to the bundle's tile"
+                )
+
+    @classmethod
+    def compute(
+        cls,
+        dat: tuple[jax.Array, ...],
+        path: str,
+        bands: Sequence[str] | None = None,
+        mean_sigma: float = np.inf,
+    ) -> Self:
+        """
+        Build the noise model from a covariance bundle.
+        It does not depend on the data, so re-estimating it from residuals gives the same model.
+
+        Parameters
+        ----------
+        dat : tuple[jax.Array, ...]
+            The maps of the group, one per band. Only used to check their number and shape.
+        path : str
+            Path to the covariance bundle, see `read_cov_bundle`.
+        bands : Sequence[str] | None, default: None
+            The bundle's names of the group's bands, in the order of the maps.
+            None uses every band in the bundle's order.
+        mean_sigma : float, default: np.inf
+            Prior width on each band's map offset in map units, added to the covariance.
+            The default marginalises the offsets, which matches maps with their mean subtracted.
+            0 adds nothing and keeps the measured covariance, whose `k = 0` mode holds the
+            scatter of the tile mean; use it when offsets are fitted (the WITCH default then).
+
+        Returns
+        -------
+        noise_model : NoiseMapCov
+            The noise model.
+
+        Raises
+        ------
+        ValueError
+            If the maps don't match the bundle, `mean_sigma` is negative, or the covariance is
+            not positive definite at every Fourier mode.
+        """
+        cov, window = read_cov_bundle(path, bands)
+        cls._check_maps(dat, cov)
+        if mean_sigma < 0:
+            raise ValueError(f"mean_sigma must be >= 0, got {mean_sigma}")
+        cov_k = np.moveaxis(cov, (0, 1), (-2, -1))
+        n_bad = int(np.sum(np.linalg.eigvalsh(cov_k)[..., 0] <= 0))
+        if n_bad:
+            raise ValueError(
+                f"The covariance in {path} is not positive definite at {n_bad} Fourier modes"
+            )
+        cinv = np.moveaxis(np.linalg.inv(cov_k), (-2, -1), (0, 1))
+        cinv = (cinv + np.conj(np.swapaxes(cinv, 0, 1))) / 2
+        shape = tuple(int(s) for s in window.shape)
+        kernel = cinv[..., : shape[1] // 2 + 1] * window.size
+        noise = cls(jnp.asarray(kernel), jnp.asarray(window), None, None, shape)
+        if mean_sigma == 0:
+            return noise
+        nband = cov.shape[0]
+        templates = jnp.broadcast_to(
+            jnp.eye(nband)[:, :, None, None], (nband, nband) + shape
+        )
+        offsets = jax.vmap(noise._apply_cov)(templates)
+        tnt = jnp.einsum("tbxy,sbxy->ts", templates, offsets)
+        offset_weight = jnp.linalg.inv(tnt + jnp.eye(nband) / mean_sigma**2)
+        return cls(noise.kernel, noise.window, offsets, offset_weight, shape)
+
+    @classmethod
+    def sample(
+        cls,
+        key: jax.Array,
+        dat: tuple[jax.Array, ...],
+        path: str,
+        bands: Sequence[str] | None = None,
+        mean_sigma: float = np.inf,
+    ) -> tuple[jax.Array, ...]:
+        r"""
+        Draw correlated noise for every band of a group from the covariance.
+        With $L(k)$ the Cholesky factor of $C(k)$ and $\xi$ unit white noise in each band, the
+        noise is $F^{-1}(L F(\xi)) / \sqrt{n_{pix}}$, a periodic realisation on the tile.
+        No mean is removed: the draw includes the scatter of the tile mean.
+
+        Parameters
+        ----------
+        key : jax.Array
+            PRNG key.
+        dat : tuple[jax.Array, ...]
+            The maps of the group, only used for their number, shape and dtype.
+        path : str
+            Path to the covariance bundle, see `read_cov_bundle`.
+        bands : Sequence[str] | None, default: None
+            The bundle's names of the group's bands, see `compute`.
+        mean_sigma : float, default: np.inf
+            Ignored, no offset is drawn. Taken so that `compute`'s kwargs can be passed.
+
+        Returns
+        -------
+        noise : tuple[jax.Array, ...]
+            One noise map per band, with the shapes of `dat`.
+        """
+        _ = mean_sigma
+        cov, _ = read_cov_bundle(path, bands)
+        cls._check_maps(dat, cov)
+        shape = cov.shape[2:]
+        chol = np.linalg.cholesky(np.moveaxis(cov, (0, 1), (-2, -1)))
+        chol = jnp.asarray(chol[:, : shape[1] // 2 + 1])
+        white = jax.random.normal(key, (len(dat),) + shape, dtype=dat[0].dtype)
+        ft = jnp.einsum("xyab,bxy->axy", chol, jnp.fft.rfft2(white))
+        return tuple(jnp.fft.irfft2(ft, s=shape) / np.sqrt(np.prod(shape)))
+
+    def tree_flatten(self) -> tuple[tuple, tuple[int, int]]:
+        return (self.kernel, self.window, self.offsets, self.offset_weight), self.shape
+
+    @classmethod
+    def tree_unflatten(cls, aux_data, children) -> Self:
+        return cls(*children, aux_data)

@@ -4,6 +4,7 @@ the spec of the required functions for all datasets.
 """
 
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING, Protocol, Self, runtime_checkable
 
 from jax import Array
@@ -44,10 +45,17 @@ class MetaData:
         then no models will be excluded by default.
         This exclusion list is applied after the inclusion list,
         so a model listed in both will be excluded.
+    maps : tuple[str, ...]
+        Shell style patterns for the names of the data items (e.g. maps)
+        this metadata applies to, like the `maps` of an `offset` structure.
+        If an empty tuple is provided then it applies to all of them.
+        Use it for datasets whose maps need different metadata, such as
+        the beam of each band, and `glob.escape` for exact names.
     """
 
     include: tuple[str, ...] = field(default_factory=tuple, kw_only=True)
     exclude: tuple[str, ...] = field(default_factory=tuple, kw_only=True)
+    maps: tuple[str, ...] = field(default_factory=tuple, kw_only=True)
 
     def check_apply(self, model_name) -> bool:
         """
@@ -68,6 +76,24 @@ class MetaData:
         if len(self.include) != 0 and model_name not in self.include:
             return False
         return model_name not in self.exclude
+
+    def check_map(self, name: str) -> bool:
+        """
+        Check based on `self.maps` if we should apply this metadata
+        when projecting to a given data item.
+
+        Parameters
+        ----------
+        name : str
+            The name of the data item, empty if it has none (e.g. TODs).
+
+        Returns
+        -------
+        check : bool
+            True if this metadata should be applied.
+            False if not.
+        """
+        return not self.maps or any(fnmatchcase(name, m) for m in self.maps)
 
     def apply(self, model: Array) -> Array:
         """
@@ -141,14 +167,14 @@ class MetaData:
     # Don't call this on your own
     def tree_flatten(self) -> tuple[tuple, tuple]:
 
-        return (tuple(), (self.include, self.exclude))
+        return (tuple(), (self.include, self.exclude, self.maps))
 
     @classmethod
     def tree_unflatten(cls, aux_data, children) -> Self:
         _ = children
-        include, exclude = aux_data
+        include, exclude, maps = aux_data
 
-        return cls(include=include, exclude=exclude)
+        return cls(include=include, exclude=exclude, maps=maps)
 
 
 @register_pytree_node_class
@@ -199,15 +225,15 @@ class BeamConvAndPrefac(MetaData):
     def tree_flatten(self) -> tuple[tuple, tuple]:
 
         children = (self.beam, self.prefactor)
-        aux_data = (self.include, self.exclude)
+        aux_data = (self.include, self.exclude, self.maps)
 
         return (children, aux_data)
 
     @classmethod
     def tree_unflatten(cls, aux_data, children) -> Self:
-        include, exclude = aux_data
+        include, exclude, maps = aux_data
 
-        return cls(*children, include=include, exclude=exclude)
+        return cls(*children, include=include, exclude=exclude, maps=maps)
 
 
 @runtime_checkable

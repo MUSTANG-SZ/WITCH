@@ -94,11 +94,11 @@ cluster_model:
         gamma: # Inner profile slope
           value: .3081
         alpha: # Mid profile slope
-          value: 1.551
+          value: 1.051
         beta: # Outer profile slope
           value: 5.4905
         z:
-          value: 0.97
+          value: 0.451
 ps_model:
   structures:
     ps_gauss:

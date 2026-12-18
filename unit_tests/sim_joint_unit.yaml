@@ -56,13 +56,13 @@ cluster_model:
           value: .3081 
           priors: [.05, 1]
         alpha:
-          value: 1.551 
+          value: 1.051 
           priors: [.05, 3]
         beta:
           value: 5.4905 
           priors: [.05, 10]
         z:
-          value: 0.97 
+          value: 0.451 
           priors: [.9, 1]
     bubble_ne:
       structure: "uniform"

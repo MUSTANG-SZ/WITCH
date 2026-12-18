@@ -1,0 +1,62 @@
+# Joint MUSTANG2 + ACT MCMC on a 10 arcmin grid, run on a GPU.
+# Same model, data, LM and MCMC settings as the base, with the chains run in lockstep
+# (same samples as serial chains, faster on a GPU) and a separate output directory.
+# The fit starts from the final LM round of the 7 arcmin joint run (joint_xray_peak_rs, fit14),
+# since from the base config's starting values LM crawls along the P0-r_s degeneracy.
+base: "MOOJ1142_joint_M2_ACT_gNFW_rs_peak_subcluster_mcmc.yaml"
+
+# A test run, so cap LM at 4 rounds (the base allows 40)
+n_rounds: 4
+
+paths:
+  subdir: "joint_xray_peak_rs_r10_gpu"
+
+coords:
+  r_map: "10.0*60"
+
+mcmc:
+  chain_mode: vmap
+
+cluster_model:
+  structures:
+    gnfw_rs:
+      parameters:
+        P0:
+          value: 0.06515081290449837
+        r_s:
+          value: 24.708783570068963
+        beta:
+          value: 3.1937214957543247
+    sph_isobeta:
+      parameters:
+        r:
+          value: 22.046053573752182
+        beta:
+          value: 0.9355109328245971
+        amp:
+          value: 0.07905568222364108
+
+# dx_g and dy_g are tied between ps_model and ps_act, so their values have to match
+ps_model:
+  structures:
+    ps_gauss:
+      parameters:
+        dx_g:
+          value: 1.5725869747920913
+        dy_g:
+          value: -3.850469451983724
+        sigma:
+          value: 4.87257782420103
+        amp_g:
+          value: 0.0014305189994027177
+
+ps_act:
+  structures:
+    ps_gauss:
+      parameters:
+        dx_g:
+          value: 1.5725869747920913
+        dy_g:
+          value: -3.850469451983724
+        amp_g:
+          value: 35.454850478643394

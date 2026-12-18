@@ -242,7 +242,7 @@ def test_offsets_replace_noise_mean_prior():
     assert _offset_noise_kwargs(on, af.maps.NoiseWhite, {}) == {}
     # Sims pass the same kwargs to `sample`
     ivar = jnp.ones((6, 5))
-    noise = NoiseCMBMap.sample(
-        jax.random.key(0), jnp.zeros((6, 5)), ivar, 0.5 / 60, mean_sigma=0.0
+    (noise,) = NoiseCMBMap.sample(
+        jax.random.key(0), (jnp.zeros((6, 5)),), (ivar,), 0.5 / 60, mean_sigma=0.0
     )
     assert noise.shape == (6, 5) and np.all(np.isfinite(noise))

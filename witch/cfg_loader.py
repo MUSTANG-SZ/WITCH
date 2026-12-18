@@ -2,7 +2,6 @@ import glob
 import inspect
 import os
 from collections.abc import Sequence
-from importlib import import_module
 
 import jax
 import jax.numpy as jnp
@@ -266,15 +265,7 @@ def load_cfg(cfg, args=None):
             cfg["fit"] = False
 
     # Do imports
-    for module, name in cfg.get("imports", {}).items():
-        mod = import_module(module)
-        if isinstance(name, str):
-            globals()[name] = mod
-        elif isinstance(name, list):
-            for n in name:
-                locals()[n] = getattr(mod, n)
-        else:
-            raise TypeError("Expect import name to be a string or a list")
+    globals().update(wu.config_imports(cfg))
 
     # Get the functions needed to work with our dataset
     dset_names = list(cfg["datasets"].keys())

@@ -16,7 +16,7 @@ from jax.tree_util import register_pytree_node_class
 from mpi4py import MPI
 
 from .. import utils as wu
-from ..dataset import DataSetData
+from ..dataset import DataSetData, MetaData
 from .model import Model
 
 
@@ -233,7 +233,27 @@ class MetaModel:
         n_rounds = n_rounds_all[0]
         return n_rounds
 
-    def model_grid(self, dataset_ind: int) -> jax.Array:
+    def _metadata(self, dataset_ind: int, model_ind: int, name: str) -> list[MetaData]:
+        """
+        Get the metadata to apply to a model when projecting it to a data item.
+        Parameters
+        ----------
+        dataset_ind : int
+            The index of the dataset in `self.datasets` to use.
+        model_ind : int
+            The index of the model in `self.models`.
+        name : str
+            The name of the data item, empty if it has none.
+        Returns
+        -------
+        metadata : list[MetaData]
+            The metadata in the order to apply it.
+        """
+        metadata = self.datasets[dataset_ind].metadata
+        applied = (metadata[i] for i in self.metadata_map[dataset_ind][model_ind])
+        return [md for md in applied if md.check_map(name)]
+
+    def model_grid(self, dataset_ind: int, name: str | None = None) -> jax.Array:
         """
         Get the model for a dataset on the computed grid.
         This currently assumes that all models have the same grid.
@@ -242,21 +262,29 @@ class MetaModel:
         ----------
         dataset_ind : int
             The index of the dataset in `self.datasets` to use.
+        name : str | None, default: None
+            The name of the data item whose metadata to apply.
+            Needed if it is not the same for the whole dataset.
         Returns
         -------
         model_grid : jax.Array
             The model on the computed grid.
+        Raises
+        ------
+        ValueError
+            If `name` is None and the dataset has metadata for specific maps.
         """
         m_map = self.model_map[dataset_ind]
-        md_map = self.metadata_map[dataset_ind]
         dset = self.datasets[dataset_ind]
+        if name is None and any(md.maps for md in dset.metadata):
+            raise ValueError(
+                f"The maps of {dset.name} have different metadata, pass the name of one"
+            )
         proj = jnp.zeros_like(self.models[m_map[0]].model)
         for i in m_map:
-            model = self.models[i]
-            md = md_map[i]
-            ip = model.model
-            for md_idx in md:
-                ip = dset.metadata[md_idx].apply(ip)
+            ip = self.models[i].model
+            for md in self._metadata(dataset_ind, i, name or ""):
+                ip = md.apply(ip)
             proj = proj.at[:].add(ip)
         return proj
 
@@ -279,21 +307,21 @@ class MetaModel:
         """
         dset = self.datasets[dataset_ind]
         m_map = self.model_map[dataset_ind]
-        md_map = self.metadata_map[dataset_ind]
         data = next(islice(dset.datavec.iter_data(), datavec_ind, None))
+        name = getattr(data, "name", "")
         x = data.x * wu.rad_to_arcsec
         y = data.y * wu.rad_to_arcsec
         proj = jnp.zeros_like(x)
         for i in m_map:
             model = self.models[i]
-            md = md_map[i]
+            metadata = self._metadata(dataset_ind, i, name)
             ip = model.model
-            for md_idx in md:
-                ip = dset.metadata[md_idx].apply(ip)
+            for md in metadata:
+                ip = md.apply(ip)
             _proj = _project(ip, x, y, model.xyz)
-            for md_idx in md:
-                _proj = dset.metadata[md_idx].apply_proj(_proj)
-            for k in model.offset_index(getattr(data, "name", "")):
+            for md in metadata:
+                _proj = md.apply_proj(_proj)
+            for k in model.offset_index(name):
                 _proj = _proj + model.pars[k]
             proj = proj.at[:].add(_proj)
         return proj
@@ -315,28 +343,28 @@ class MetaModel:
         """
         dset = self.datasets[dataset_ind]
         m_map = self.model_map[dataset_ind]
-        md_map = self.metadata_map[dataset_ind]
         data = next(islice(dset.datavec.iter_data(), datavec_ind, None))
+        name = getattr(data, "name", "")
         x = data.x * wu.rad_to_arcsec
         y = data.y * wu.rad_to_arcsec
         proj_grad = jnp.zeros(self.parameters.shape + x.shape)
         for i in m_map:
             model = self.models[i]
-            md = md_map[i]
+            metadata = self._metadata(dataset_ind, i, name)
             # Gradients of parameters we are not fitting are zero, don't project them
             fit = np.flatnonzero(np.array(model.to_fit))
             if len(fit) == 0:
                 continue
             par_map = np.array(self.parameter_map[i])[fit]
             ip_grad = model.model_grad[1][fit]
-            for md_idx in md:
-                ip_grad = dset.metadata[md_idx].apply_grad(ip_grad)
+            for md in metadata:
+                ip_grad = md.apply_grad(ip_grad)
             _proj_grad = _project_vectorized(ip_grad, x, y, model.xyz)
-            for md_idx in md:
-                _proj_grad = dset.metadata[md_idx].apply_grad_proj(_proj_grad)
+            for md in metadata:
+                _proj_grad = md.apply_grad_proj(_proj_grad)
             proj_grad = proj_grad.at[par_map].add(_proj_grad)
             # An offset is added to every sample, so its gradient is 1 everywhere
-            for k in model.offset_index(getattr(data, "name", "")):
+            for k in model.offset_index(name):
                 if model.to_fit[k]:
                     proj_grad = proj_grad.at[self.parameter_map[i][k]].add(1.0)
         return proj_grad

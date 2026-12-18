@@ -62,6 +62,9 @@ from `base_config.yaml`.
 
 #### CMB noise for ACT maps
 
+For a noise model measured from the maps themselves (CMB, foregrounds and noise, in one band or several fit together) see
+`NoiseMapCov` in [Getting Started](docs/getting_started.md). `NoiseCMBMap` below is a model of the CMB plus white noise.
+
 For maps where the CMB is a significant noise source (e.g. ACT) use `wn.NoiseCMBMap` (with `witch.noise: wn` in `imports`):
 ```yaml
 datasets:

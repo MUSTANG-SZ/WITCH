@@ -12,7 +12,7 @@ TOD_ROOT = Path(os.environ.get("WITCH_DATROOT", Path.home())) / "RXJ1347" / "mus
 RXJ1347_TODS = sorted(TOD_ROOT.glob("Signal_TOD*.fits"))
 
 
-INJECTED = {"m500": 1.5e15, "alpha": 1.551, "amp_g": 0.002}
+INJECTED = {"m500": 1.5e15, "amp_g": 0.002}
 
 
 def _run_witcher(config, outdir, timeout=1800):
@@ -32,8 +32,8 @@ def _run_witcher(config, outdir, timeout=1800):
     -------
     None
     """
-    if len(RXJ1347_TODS) < 4:
-        pytest.skip("Requires at least four RXJ1347 TOD FITS files")
+    if len(RXJ1347_TODS) < 12:
+        pytest.skip("Requires the twelve RXJ1347 TOD FITS files")
     pytest.importorskip("minkasi")
     pytest.importorskip("jitkasi")
     mpirun = shutil.which("mpirun")

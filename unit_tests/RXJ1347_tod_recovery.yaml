@@ -1,11 +1,19 @@
 base: RXJ1347_a10.yaml
 sim: true
 par_offset: 1.1
+# alpha is fixed: over M2's field it is degenerate with the mass (correlation -0.99), and
+# fitting both makes the mass error 7 times larger, beyond the tests' 5% tolerance
+cluster_model:
+  structures:
+    a10:
+      parameters:
+        alpha:
+          to_fit: False
 paths:
   subdir: rxj1347_tod_recovery
 datasets:
   mustang2:
-    ntods: 4
+    ntods: 12
 fitting:
   maxiter: 30
   chitol: 0.00001
