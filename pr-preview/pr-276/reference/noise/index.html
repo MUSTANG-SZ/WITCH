@@ -561,34 +561,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../covariance/bandpass/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    bandpass
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../covariance/bundle/" class="md-nav__link">
         
   
@@ -3351,7 +3323,14 @@ A child of the pytree.</p>
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>witch/noise.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">595</span>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">588</span>
+<span class="normal">589</span>
+<span class="normal">590</span>
+<span class="normal">591</span>
+<span class="normal">592</span>
+<span class="normal">593</span>
+<span class="normal">594</span>
+<span class="normal">595</span>
 <span class="normal">596</span>
 <span class="normal">597</span>
 <span class="normal">598</span>
@@ -3585,20 +3564,7 @@ A child of the pytree.</p>
 <span class="normal">826</span>
 <span class="normal">827</span>
 <span class="normal">828</span>
-<span class="normal">829</span>
-<span class="normal">830</span>
-<span class="normal">831</span>
-<span class="normal">832</span>
-<span class="normal">833</span>
-<span class="normal">834</span>
-<span class="normal">835</span>
-<span class="normal">836</span>
-<span class="normal">837</span>
-<span class="normal">838</span>
-<span class="normal">839</span>
-<span class="normal">840</span>
-<span class="normal">841</span>
-<span class="normal">842</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@register_pytree_node_class</span>
+<span class="normal">829</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@register_pytree_node_class</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">NoiseMapCov</span><span class="p">:</span>
 <span class="w">    </span><span class="sa">r</span><span class="sd">"""</span>
 <span class="sd">    Multi-band stationary noise model from a measured total covariance in Fourier space.</span>
@@ -3733,7 +3699,6 @@ A child of the pytree.</p>
         <span class="n">dat</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">jax</span><span class="o">.</span><span class="n">Array</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
         <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
         <span class="n">bands</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-        <span class="n">flux_factor</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">mean_sigma</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""</span>
@@ -3749,8 +3714,6 @@ A child of the pytree.</p>
 <span class="sd">        bands : Sequence[str] | None, default: None</span>
 <span class="sd">            The bundle's names of the group's bands, in the order of the maps.</span>
 <span class="sd">            None uses every band in the bundle's order.</span>
-<span class="sd">        flux_factor : float | Sequence[float] | None, default: None</span>
-<span class="sd">            Bundle units per map unit of each band, see `read_cov_bundle`.</span>
 <span class="sd">        mean_sigma : float, default: np.inf</span>
 <span class="sd">            Prior width on each band's map offset in map units, added to the covariance.</span>
 <span class="sd">            The default marginalises the offsets, which matches maps with their mean subtracted.</span>
@@ -3768,7 +3731,7 @@ A child of the pytree.</p>
 <span class="sd">            If the maps don't match the bundle, `mean_sigma` is negative, or the covariance is</span>
 <span class="sd">            not positive definite at every Fourier mode.</span>
 <span class="sd">        """</span>
-        <span class="n">cov</span><span class="p">,</span> <span class="n">window</span> <span class="o">=</span> <span class="n">read_cov_bundle</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">bands</span><span class="p">,</span> <span class="n">flux_factor</span><span class="p">)</span>
+        <span class="n">cov</span><span class="p">,</span> <span class="n">window</span> <span class="o">=</span> <span class="n">read_cov_bundle</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">bands</span><span class="p">)</span>
         <span class="bp">cls</span><span class="o">.</span><span class="n">_check_maps</span><span class="p">(</span><span class="n">dat</span><span class="p">,</span> <span class="n">cov</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">mean_sigma</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"mean_sigma must be &gt;= 0, got </span><span class="si">{</span><span class="n">mean_sigma</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
@@ -3801,7 +3764,6 @@ A child of the pytree.</p>
         <span class="n">dat</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">jax</span><span class="o">.</span><span class="n">Array</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
         <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
         <span class="n">bands</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-        <span class="n">flux_factor</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">mean_sigma</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">jax</span><span class="o">.</span><span class="n">Array</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
 <span class="w">        </span><span class="sa">r</span><span class="sd">"""</span>
@@ -3820,8 +3782,6 @@ A child of the pytree.</p>
 <span class="sd">            Path to the covariance bundle, see `read_cov_bundle`.</span>
 <span class="sd">        bands : Sequence[str] | None, default: None</span>
 <span class="sd">            The bundle's names of the group's bands, see `compute`.</span>
-<span class="sd">        flux_factor : float | Sequence[float] | None, default: None</span>
-<span class="sd">            Bundle units per map unit of each band, see `read_cov_bundle`.</span>
 <span class="sd">        mean_sigma : float, default: np.inf</span>
 <span class="sd">            Ignored, no offset is drawn. Taken so that `compute`'s kwargs can be passed.</span>
 
@@ -3831,7 +3791,7 @@ A child of the pytree.</p>
 <span class="sd">            One noise map per band, with the shapes of `dat`.</span>
 <span class="sd">        """</span>
         <span class="n">_</span> <span class="o">=</span> <span class="n">mean_sigma</span>
-        <span class="n">cov</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">read_cov_bundle</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">bands</span><span class="p">,</span> <span class="n">flux_factor</span><span class="p">)</span>
+        <span class="n">cov</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">read_cov_bundle</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">bands</span><span class="p">)</span>
         <span class="bp">cls</span><span class="o">.</span><span class="n">_check_maps</span><span class="p">(</span><span class="n">dat</span><span class="p">,</span> <span class="n">cov</span><span class="p">)</span>
         <span class="n">shape</span> <span class="o">=</span> <span class="n">cov</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">2</span><span class="p">:]</span>
         <span class="n">chol</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">cholesky</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">moveaxis</span><span class="p">(</span><span class="n">cov</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="p">(</span><span class="o">-</span><span class="mi">2</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)))</span>
@@ -3932,7 +3892,14 @@ A child of the pytree.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>witch/noise.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">667</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">660</span>
+<span class="normal">661</span>
+<span class="normal">662</span>
+<span class="normal">663</span>
+<span class="normal">664</span>
+<span class="normal">665</span>
+<span class="normal">666</span>
+<span class="normal">667</span>
 <span class="normal">668</span>
 <span class="normal">669</span>
 <span class="normal">670</span>
@@ -3951,14 +3918,7 @@ A child of the pytree.</p>
 <span class="normal">683</span>
 <span class="normal">684</span>
 <span class="normal">685</span>
-<span class="normal">686</span>
-<span class="normal">687</span>
-<span class="normal">688</span>
-<span class="normal">689</span>
-<span class="normal">690</span>
-<span class="normal">691</span>
-<span class="normal">692</span>
-<span class="normal">693</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@jit</span>
+<span class="normal">686</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@jit</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">apply_noise</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dat</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">jax</span><span class="o">.</span><span class="n">Array</span><span class="p">,</span> <span class="o">...</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">jax</span><span class="o">.</span><span class="n">Array</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Apply the inverse covariance to the maps of a group.</span>
@@ -3995,7 +3955,7 @@ A child of the pytree.</p>
 
 
 <h3 id="witch.noise.NoiseMapCov.compute" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">compute</span><span class="p">(</span><span class="n">dat</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">bands</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">flux_factor</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">mean_sigma</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">compute</span><span class="p">(</span><span class="n">dat</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">bands</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">mean_sigma</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
@@ -4064,22 +4024,6 @@ It does not depend on the data, so re-estimating it from residuals gives the sam
               <div class="doc-md-description">
                 <p>The bundle's names of the group's bands, in the order of the maps.
 None uses every band in the bundle's order.</p>
-              </div>
-            </td>
-            <td>
-                  <code>None</code>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>flux_factor</code>
-            </td>
-            <td>
-                  <code><span title="float">float</span> | <span title="collections.abc.Sequence">Sequence</span>[<span title="float">float</span>] | None</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Bundle units per map unit of each band, see <code>read_cov_bundle</code>.</p>
               </div>
             </td>
             <td>
@@ -4158,7 +4102,14 @@ not positive definite at every Fourier mode.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>witch/noise.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">724</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">717</span>
+<span class="normal">718</span>
+<span class="normal">719</span>
+<span class="normal">720</span>
+<span class="normal">721</span>
+<span class="normal">722</span>
+<span class="normal">723</span>
+<span class="normal">724</span>
 <span class="normal">725</span>
 <span class="normal">726</span>
 <span class="normal">727</span>
@@ -4213,23 +4164,12 @@ not positive definite at every Fourier mode.</p>
 <span class="normal">776</span>
 <span class="normal">777</span>
 <span class="normal">778</span>
-<span class="normal">779</span>
-<span class="normal">780</span>
-<span class="normal">781</span>
-<span class="normal">782</span>
-<span class="normal">783</span>
-<span class="normal">784</span>
-<span class="normal">785</span>
-<span class="normal">786</span>
-<span class="normal">787</span>
-<span class="normal">788</span>
-<span class="normal">789</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@classmethod</span>
+<span class="normal">779</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@classmethod</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">compute</span><span class="p">(</span>
     <span class="bp">cls</span><span class="p">,</span>
     <span class="n">dat</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">jax</span><span class="o">.</span><span class="n">Array</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
     <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">bands</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">flux_factor</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">mean_sigma</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
@@ -4245,8 +4185,6 @@ not positive definite at every Fourier mode.</p>
 <span class="sd">    bands : Sequence[str] | None, default: None</span>
 <span class="sd">        The bundle's names of the group's bands, in the order of the maps.</span>
 <span class="sd">        None uses every band in the bundle's order.</span>
-<span class="sd">    flux_factor : float | Sequence[float] | None, default: None</span>
-<span class="sd">        Bundle units per map unit of each band, see `read_cov_bundle`.</span>
 <span class="sd">    mean_sigma : float, default: np.inf</span>
 <span class="sd">        Prior width on each band's map offset in map units, added to the covariance.</span>
 <span class="sd">        The default marginalises the offsets, which matches maps with their mean subtracted.</span>
@@ -4264,7 +4202,7 @@ not positive definite at every Fourier mode.</p>
 <span class="sd">        If the maps don't match the bundle, `mean_sigma` is negative, or the covariance is</span>
 <span class="sd">        not positive definite at every Fourier mode.</span>
 <span class="sd">    """</span>
-    <span class="n">cov</span><span class="p">,</span> <span class="n">window</span> <span class="o">=</span> <span class="n">read_cov_bundle</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">bands</span><span class="p">,</span> <span class="n">flux_factor</span><span class="p">)</span>
+    <span class="n">cov</span><span class="p">,</span> <span class="n">window</span> <span class="o">=</span> <span class="n">read_cov_bundle</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">bands</span><span class="p">)</span>
     <span class="bp">cls</span><span class="o">.</span><span class="n">_check_maps</span><span class="p">(</span><span class="n">dat</span><span class="p">,</span> <span class="n">cov</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">mean_sigma</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"mean_sigma must be &gt;= 0, got </span><span class="si">{</span><span class="n">mean_sigma</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
@@ -4299,7 +4237,7 @@ not positive definite at every Fourier mode.</p>
 
 
 <h3 id="witch.noise.NoiseMapCov.sample" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">sample</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">dat</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">bands</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">flux_factor</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">mean_sigma</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">sample</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">dat</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">bands</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">mean_sigma</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
@@ -4393,22 +4331,6 @@ No mean is removed: the draw includes the scatter of the tile mean.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>flux_factor</code>
-            </td>
-            <td>
-                  <code><span title="float">float</span> | <span title="collections.abc.Sequence">Sequence</span>[<span title="float">float</span>] | None</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Bundle units per map unit of each band, see <code>read_cov_bundle</code>.</p>
-              </div>
-            </td>
-            <td>
-                  <code>None</code>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
                 <code>mean_sigma</code>
             </td>
             <td>
@@ -4452,7 +4374,17 @@ No mean is removed: the draw includes the scatter of the tile mean.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>witch/noise.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">791</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">781</span>
+<span class="normal">782</span>
+<span class="normal">783</span>
+<span class="normal">784</span>
+<span class="normal">785</span>
+<span class="normal">786</span>
+<span class="normal">787</span>
+<span class="normal">788</span>
+<span class="normal">789</span>
+<span class="normal">790</span>
+<span class="normal">791</span>
 <span class="normal">792</span>
 <span class="normal">793</span>
 <span class="normal">794</span>
@@ -4483,27 +4415,13 @@ No mean is removed: the draw includes the scatter of the tile mean.</p>
 <span class="normal">819</span>
 <span class="normal">820</span>
 <span class="normal">821</span>
-<span class="normal">822</span>
-<span class="normal">823</span>
-<span class="normal">824</span>
-<span class="normal">825</span>
-<span class="normal">826</span>
-<span class="normal">827</span>
-<span class="normal">828</span>
-<span class="normal">829</span>
-<span class="normal">830</span>
-<span class="normal">831</span>
-<span class="normal">832</span>
-<span class="normal">833</span>
-<span class="normal">834</span>
-<span class="normal">835</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@classmethod</span>
+<span class="normal">822</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@classmethod</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">sample</span><span class="p">(</span>
     <span class="bp">cls</span><span class="p">,</span>
     <span class="n">key</span><span class="p">:</span> <span class="n">jax</span><span class="o">.</span><span class="n">Array</span><span class="p">,</span>
     <span class="n">dat</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">jax</span><span class="o">.</span><span class="n">Array</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
     <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">bands</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">flux_factor</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">mean_sigma</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">jax</span><span class="o">.</span><span class="n">Array</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
 <span class="w">    </span><span class="sa">r</span><span class="sd">"""</span>
@@ -4522,8 +4440,6 @@ No mean is removed: the draw includes the scatter of the tile mean.</p>
 <span class="sd">        Path to the covariance bundle, see `read_cov_bundle`.</span>
 <span class="sd">    bands : Sequence[str] | None, default: None</span>
 <span class="sd">        The bundle's names of the group's bands, see `compute`.</span>
-<span class="sd">    flux_factor : float | Sequence[float] | None, default: None</span>
-<span class="sd">        Bundle units per map unit of each band, see `read_cov_bundle`.</span>
 <span class="sd">    mean_sigma : float, default: np.inf</span>
 <span class="sd">        Ignored, no offset is drawn. Taken so that `compute`'s kwargs can be passed.</span>
 
@@ -4533,7 +4449,7 @@ No mean is removed: the draw includes the scatter of the tile mean.</p>
 <span class="sd">        One noise map per band, with the shapes of `dat`.</span>
 <span class="sd">    """</span>
     <span class="n">_</span> <span class="o">=</span> <span class="n">mean_sigma</span>
-    <span class="n">cov</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">read_cov_bundle</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">bands</span><span class="p">,</span> <span class="n">flux_factor</span><span class="p">)</span>
+    <span class="n">cov</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">read_cov_bundle</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">bands</span><span class="p">)</span>
     <span class="bp">cls</span><span class="o">.</span><span class="n">_check_maps</span><span class="p">(</span><span class="n">dat</span><span class="p">,</span> <span class="n">cov</span><span class="p">)</span>
     <span class="n">shape</span> <span class="o">=</span> <span class="n">cov</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">2</span><span class="p">:]</span>
     <span class="n">chol</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">cholesky</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">moveaxis</span><span class="p">(</span><span class="n">cov</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="p">(</span><span class="o">-</span><span class="mi">2</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)))</span>
@@ -5886,7 +5802,7 @@ function and the Planck 2018 parameters, see <code>scripts/make_lensed_dl.py</co
 
 
 <h2 id="witch.noise.read_cov_bundle" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">read_cov_bundle</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">bands</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">flux_factor</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">read_cov_bundle</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">bands</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 </h2>
 
@@ -5896,8 +5812,8 @@ function and the Planck 2018 parameters, see <code>scripts/make_lensed_dl.py</co
         <p>Read a total covariance bundle of the ACT/SO covariance pipeline in map units and WITCH's layout.</p>
 <p>The bundle (<code>covariances.npz</code>) holds <code>cov</code>, the total covariance <span class="arithmatex">\(C_{ab}(k)\)</span> of every pair of
 datasets (bands) on one tile, with shape <code>(n, n, ny, nx)</code> in numpy FFT order (no fftshift),
-the apodisation <code>window</code> <span class="arithmatex">\(w\)</span> of the tile, the <code>datasets</code> names, the tile's <code>shape</code> and
-<code>wcs_header</code> and <code>flux_factor</code>, the bundle units per map unit of each band. Its convention is
+the apodisation <code>window</code> <span class="arithmatex">\(w\)</span> of the tile, the <code>datasets</code> names and the tile's <code>shape</code> and
+<code>wcs_header</code>, in the units of the maps, as <code>witch.covariance</code> makes it. Its convention is
 <span class="arithmatex">\(C_{ab}(k) = F(a w) F(b w)^* / \langle w^2 \rangle\)</span> with the unnormalised <code>numpy.fft.fft2</code>,
 so white noise of pixel variance <span class="arithmatex">\(s^2\)</span> has <span class="arithmatex">\(C = s^2 n_{pix}\)</span>.
 The result is cached, so a fit that recomputes its noise model does not read it again.</p>
@@ -5941,24 +5857,6 @@ The result is cached, so a fit that recomputes its noise model does not read it 
               <div class="doc-md-description">
                 <p>Names from the bundle's <code>datasets</code> to use, in the order of the maps they are applied to.
 None uses every band in the bundle's order.</p>
-              </div>
-            </td>
-            <td>
-                  <code>None</code>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>flux_factor</code>
-            </td>
-            <td>
-                  <code><span title="float">float</span> | <span title="collections.abc.Sequence">Sequence</span>[<span title="float">float</span>] | None</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Bundle units per map unit for each band, the covariance is divided by
-<code>flux_factor[a] * flux_factor[b]</code>. None uses the bundle's <code>flux_factor</code> (Jy/sr per uK_CMB
-for ACT), which gives uK_CMB^2 for maps in uK_CMB, or 1 if the bundle has none.</p>
               </div>
             </td>
             <td>
@@ -6024,6 +5922,17 @@ Read only.</p>
               </div>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the bundle is not in map units: its <code>flux_factor</code> is not 1, as in the Jy/sr bundles
+of the original covariance pipeline.</p>
+              </div>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -6076,25 +5985,16 @@ Read only.</p>
 <span class="normal">543</span>
 <span class="normal">544</span>
 <span class="normal">545</span>
-<span class="normal">546</span>
-<span class="normal">547</span>
-<span class="normal">548</span>
-<span class="normal">549</span>
-<span class="normal">550</span>
-<span class="normal">551</span>
-<span class="normal">552</span>
-<span class="normal">553</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_cov_bundle</span><span class="p">(</span>
-    <span class="n">path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span><span class="p">,</span>
-    <span class="n">bands</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">flux_factor</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="normal">546</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_cov_bundle</span><span class="p">(</span>
+    <span class="n">path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span><span class="p">,</span> <span class="n">bands</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]:</span>
 <span class="w">    </span><span class="sa">r</span><span class="sd">"""</span>
 <span class="sd">    Read a total covariance bundle of the ACT/SO covariance pipeline in map units and WITCH's layout.</span>
 
 <span class="sd">    The bundle (`covariances.npz`) holds `cov`, the total covariance $C_{ab}(k)$ of every pair of</span>
 <span class="sd">    datasets (bands) on one tile, with shape `(n, n, ny, nx)` in numpy FFT order (no fftshift),</span>
-<span class="sd">    the apodisation `window` $w$ of the tile, the `datasets` names, the tile's `shape` and</span>
-<span class="sd">    `wcs_header` and `flux_factor`, the bundle units per map unit of each band. Its convention is</span>
+<span class="sd">    the apodisation `window` $w$ of the tile, the `datasets` names and the tile's `shape` and</span>
+<span class="sd">    `wcs_header`, in the units of the maps, as `witch.covariance` makes it. Its convention is</span>
 <span class="sd">    $C_{ab}(k) = F(a w) F(b w)^* / \langle w^2 \rangle$ with the unnormalised `numpy.fft.fft2`,</span>
 <span class="sd">    so white noise of pixel variance $s^2$ has $C = s^2 n_{pix}$.</span>
 <span class="sd">    The result is cached, so a fit that recomputes its noise model does not read it again.</span>
@@ -6106,10 +6006,6 @@ Read only.</p>
 <span class="sd">    bands : Sequence[str] | None, default: None</span>
 <span class="sd">        Names from the bundle's `datasets` to use, in the order of the maps they are applied to.</span>
 <span class="sd">        None uses every band in the bundle's order.</span>
-<span class="sd">    flux_factor : float | Sequence[float] | None, default: None</span>
-<span class="sd">        Bundle units per map unit for each band, the covariance is divided by</span>
-<span class="sd">        `flux_factor[a] * flux_factor[b]`. None uses the bundle's `flux_factor` (Jy/sr per uK_CMB</span>
-<span class="sd">        for ACT), which gives uK_CMB^2 for maps in uK_CMB, or 1 if the bundle has none.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
@@ -6125,17 +6021,16 @@ Read only.</p>
 <span class="sd">    ------</span>
 <span class="sd">    KeyError</span>
 <span class="sd">        If a name in `bands` is not one of the bundle's `datasets`.</span>
+<span class="sd">    ValueError</span>
+<span class="sd">        If the bundle is not in map units: its `flux_factor` is not 1, as in the Jy/sr bundles</span>
+<span class="sd">        of the original covariance pipeline.</span>
 <span class="sd">    """</span>
-    <span class="n">ff</span> <span class="o">=</span> <span class="p">(</span>
-        <span class="kc">None</span> <span class="k">if</span> <span class="n">flux_factor</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">atleast_1d</span><span class="p">(</span><span class="n">flux_factor</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">))</span>
-    <span class="p">)</span>
     <span class="c1"># The file's time and size are in the key so a rewritten bundle is read again</span>
     <span class="n">stat</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">stat</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">_read_cov_bundle</span><span class="p">(</span>
         <span class="nb">str</span><span class="p">(</span><span class="n">path</span><span class="p">),</span>
         <span class="p">(</span><span class="n">stat</span><span class="o">.</span><span class="n">st_mtime_ns</span><span class="p">,</span> <span class="n">stat</span><span class="o">.</span><span class="n">st_size</span><span class="p">),</span>
         <span class="kc">None</span> <span class="k">if</span> <span class="n">bands</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">bands</span><span class="p">),</span>
-        <span class="n">ff</span><span class="p">,</span>
     <span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
