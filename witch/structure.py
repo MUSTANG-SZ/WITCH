@@ -75,7 +75,7 @@ def gnfw(
     Once the grid is transformed the profile is computed as:
 
     $$
-    \dfrac{P_{500} * P_{0}}{{\left( r^{\gamma}\left( 1 + r^{\alpha} \right) \right)}^{\dfrac{\beta - \gamma}{\alpha}}}
+    \dfrac{P_{500} * P_{0}}{r^{\gamma}{\left( 1 + r^{\alpha} \right)}^{\dfrac{\beta - \gamma}{\alpha}}}
     $$
 
     where:
@@ -105,9 +105,10 @@ def gnfw(
         Passed to `grid.transform_grid`.
         Units: arcsec
     r : float
-        Amount to scale radially
+        Angular size of 1 Mpc at the cluster redshift, i.e. `1/utils.get_da(z)`.
+        Divides all three axes to convert them to Mpc.
         Passed to `grid.transform_grid`.
-        Units: arcmin
+        Units: arcsec / Mpc
     P0 : float
         Amplitude of the pressure profile.
         Units: unitless
@@ -188,7 +189,7 @@ def gnfw_rs(
     Once the grid is transformed the profile is computed as:
 
     $$
-    \dfrac{P_{0}}{{\left( \left(r/r_{s}\right)^{\gamma}\left( 1 + \left(r/r_{s}\right)^{\alpha} \right) \right)}^{\dfrac{\beta - \gamma}{\alpha}}}
+    \dfrac{P_{0}}{\left(r/r_{s}\right)^{\gamma}{\left( 1 + \left(r/r_{s}\right)^{\alpha} \right)}^{\dfrac{\beta - \gamma}{\alpha}}}
     $$
 
     where:
@@ -270,7 +271,7 @@ def egnfw(
     Once the grid is transformed the profile is computed as:
 
     $$
-    \dfrac{P_{500} * P_{0}}{{\left( r^{\gamma}\left( 1 + r^{\alpha} \right) \right)}^{\dfrac{\beta - \gamma}{\alpha}}}
+    \dfrac{P_{500} * P_{0}}{r^{\gamma}{\left( 1 + r^{\alpha} \right)}^{\dfrac{\beta - \gamma}{\alpha}}}
     $$
 
     where:
