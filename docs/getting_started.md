@@ -195,7 +195,7 @@ Run it as usual with `witcher config.yaml`, or `mpirun -n 4 witcher config.yaml`
 The median and standard deviation of the post burn-in samples are written to the final parameters and errors.
 Outputs in the output directory are `samples_mcmc.npz` (`samples` with the fit parameters as columns, plus `chains` with shape `(num_chains, num_steps, n_par)`, `acceptance_rates`, `par_names` and `to_fit`), `par_results_mcmc.dill`, `results_mcmc.yaml` and `corner.png`.
 Acceptance rates are printed at the end of the run; aim for roughly 20-40%, and lower `prior_err_scale` if it is much smaller.
-The standalone `tools/manual_mcmc.py` script is kept for legacy use.
+The standalone `scripts/analysis/manual_mcmc.py` script is kept for legacy use.
 
 ### Hamiltonian Monte Carlo
 
@@ -565,7 +565,10 @@ The path to the output directory can sometimes be cumbersome as it includes the 
 luckily the last thing printed by `witcher` is the path with all your outputs!
 Any dataset specific outputs (ie: residual maps) will be in subdirectories labeled with the dataset name.
 
+Standalone scripts are in `scripts/`: `data_prep/` makes inputs (map cutouts, CMB spectra, simulated skies), `configs/`
+writes or updates config files, `analysis/` works on fits and their outputs, and `benchmarks/` times the code.
+
 Analyses that need more than one fit are done by running `witcher` on each config and then a script on the outputs.
-The scripts in `scripts/` take either a config or an output directory: `scripts/compare_bridge.py`, for example, fits a
-config with and without its bridge between two clusters. `configs/A399-401/README.md` is a worked example of the whole
-sequence: where to get the data, the order of the commands, and what the results should be.
+The scripts in `scripts/analysis/` take either a config or an output directory: `scripts/analysis/compare_bridge.py`, for
+example, fits a config with and without its bridge between two clusters. `configs/A399-401/README.md` is a worked example
+of the whole sequence: where to get the data, the order of the commands, and what the results should be.

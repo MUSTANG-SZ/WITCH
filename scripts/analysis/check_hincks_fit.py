@@ -3,7 +3,7 @@ Compare WITCH's fits of A399-401 with Hincks+2022.
 
 Reads the chains that `witcher` writes for the configs in configs/A399-401 and prints the medians
 and 16th to 84th percentiles of the parameters of Table 2 of the paper with their R-hat and
-effective sample size, and W from the JSON files of `scripts/compare_bridge.py`.
+effective sample size, and W from the JSON files of `scripts/analysis/compare_bridge.py`.
 
 The priors of the paper are flat in the peak y of each component, r_c and the axis ratio R, with
 0.4 < R < 1, -90 < theta < 0 degrees and the length 2 l0 of the mesa less than the distance between
@@ -14,7 +14,7 @@ The paper's positions are one pixel off in both directions, higher in RA and low
 counted from 0 were converted to the sky as if counted from 1. They are compared with that taken out.
 
 Example:
-    python scripts/check_hincks_fit.py $WITCH_OUTROOT/A399-401/acty --w w --fig pulls.png
+    python scripts/analysis/check_hincks_fit.py $WITCH_OUTROOT/A399-401/acty --w w --fig pulls.png
 
 See configs/A399-401/README.md for the runs it reads and what to expect.
 """

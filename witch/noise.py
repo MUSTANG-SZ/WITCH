@@ -12,7 +12,7 @@ written by the ACT/SO covariance pipeline (`Noise-Covariance-Modification-for-WI
 Planck 2018 cosmology, stored in `witch/data/lensed_tt_planck2018.npz`, so CAMB is not needed by
 default. To use another cosmology generate a spectrum with `generate_lensed_dl` (needs the
 optional `camb` extra) and pass it as `dl` to `cmb_cl`, `cmb_covariance` or `NoiseCMBMap`, see
-`scripts/make_lensed_dl.py` to store one.
+`scripts/data_prep/make_lensed_dl.py` to store one.
 
 Noise models with a `sample` classmethod can draw noise for map sims, see
 `witch.fitter.process_maps`. `sample` takes the same arguments as `compute` and returns one
@@ -52,7 +52,7 @@ def generate_lensed_dl(lmax: int = 10000, **cosmology: float) -> np.ndarray:
     """
     Lensed LCDM TT spectrum from CAMB.
     Needs the optional `camb` dependency. The stored default spectrum was made with this
-    function and the Planck 2018 parameters, see `scripts/make_lensed_dl.py`.
+    function and the Planck 2018 parameters, see `scripts/data_prep/make_lensed_dl.py`.
     Parameters
     ----------
     lmax : int, default: 10000

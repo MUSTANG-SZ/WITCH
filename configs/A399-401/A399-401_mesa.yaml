@@ -1,5 +1,5 @@
 # 'Ellip-beta+mesa' of Hincks+2022. The mesa has several local minima, so use more than one start:
-#   python scripts/compare_bridge.py configs/A399-401/A399-401_mesa.yaml --start l0=540,740,900 --start w0=480,650,780
+#   python scripts/analysis/compare_bridge.py configs/A399-401/A399-401_mesa.yaml --start l0=540,740,900 --start w0=480,650,780
 base: A399-401.yaml
 
 paths:

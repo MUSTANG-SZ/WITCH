@@ -3,7 +3,7 @@ Cut ACT (or any CAR) maps and inverse variance maps to a sky box on their native
 the covariance estimation of `witch.covariance`.
 
 Example, the tile of configs/J2336/J2336_bridge.yaml and its 8 automatic background tiles:
-    python scripts/make_act_cutouts.py --around 354.049 -32.139 0.7 \
+    python scripts/data_prep/make_act_cutouts.py --around 354.049 -32.139 0.7 \
         --product ilc_SZ_mask80_yy.fits cut/ilc_SZ_mask80_yy.fits
 """
 

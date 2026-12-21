@@ -7,7 +7,7 @@ data before any model subtraction, so the chi-squared of different models are co
 Runs from before it was added have no `aic.yaml` and need refitting to be compared.
 
 For a joint fit, `reload_run`, `profile_linear`, `n_eff` and `q_dmap` support checking that the datasets
-are consistent (`scripts/joint_consistency.py`, `notebooks/joint_consistency.ipynb`).
+are consistent (`scripts/analysis/joint_consistency.py`, `notebooks/joint_consistency.ipynb`).
 
 Two levels of checks guard the comparisons:
 * comparable (`check_comparable`, needed for the AIC): same data and likelihood configuration,
@@ -671,7 +671,7 @@ def chisq_order_warnings(runs: list[Run], chisqs: list[float]) -> list[str]:
     ]
 
 
-# Consistency of the datasets of a joint fit, see scripts/joint_consistency.py
+# Consistency of the datasets of a joint fit, see scripts/analysis/joint_consistency.py
 
 
 def reload_run(outdir: str, debug: bool = False) -> tuple[dict, MetaModel]:

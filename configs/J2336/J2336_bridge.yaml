@@ -1,8 +1,8 @@
 # The cluster pair ACT-CL J2336.0-3210 and J2336.3-3206 in the ACT DR4+DR6 and Planck y-map of Coulton+2024, with
 # the '2gNFWsph + cyl-beta' model of Isopi+2025: two spherical gNFW with the outer slopes and amplitudes free, and a
-# cylindrical beta model bridge with its core radius and amplitude free. scripts/compare_bridge.py fits it with and
+# cylindrical beta model bridge with its core radius and amplitude free. scripts/analysis/compare_bridge.py fits it with and
 # without the bridge. Make the cutouts with
-#   scripts/make_act_cutouts.py --around 354.049 -32.139 0.7 --product ilc_SZ_mask80_yy.fits <maps>/ilc_SZ_mask80_yy.fits
+#   scripts/data_prep/make_act_cutouts.py --around 354.049 -32.139 0.7 --product ilc_SZ_mask80_yy.fits <maps>/ilc_SZ_mask80_yy.fits
 # and a map of ones on the same pixels, since the y-map has no ivar.
 name: J2336
 fit: True

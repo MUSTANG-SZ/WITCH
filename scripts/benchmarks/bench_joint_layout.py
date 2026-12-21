@@ -8,10 +8,10 @@ ones that would not fit.
 
 Usage
 -----
-    srun -n 16 --cpus-per-task 4 python scripts/bench_joint_layout.py run \\
+    srun -n 16 --cpus-per-task 4 python scripts/benchmarks/bench_joint_layout.py run \\
         --config <joint config> --ntods 40 --label r16t4 --results bench/
-    python scripts/bench_joint_layout.py check --results bench/ --ranks 8 --tods-per-rank 5
-    python scripts/bench_joint_layout.py summarize --results bench/ --nodes 4
+    python scripts/benchmarks/bench_joint_layout.py check --results bench/ --ranks 8 --tods-per-rank 5
+    python scripts/benchmarks/bench_joint_layout.py summarize --results bench/ --nodes 4
 """
 
 import argparse

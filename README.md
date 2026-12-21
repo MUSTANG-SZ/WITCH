@@ -78,7 +78,7 @@ The covariance is the Planck 2018 lensed CMB, beam smoothed and with a crude whi
 D_l at l=3000 in uK^2), plus the white noise from the ivar map. The lensed TT spectrum is stored in `witch/data/lensed_tt_planck2018.npz`
 so CAMB is not needed. For another cosmology make a spectrum with the optional `camb` extra (`pip install .[camb]`):
 ```
-python scripts/make_lensed_dl.py --out lensed_tt_h70.npz --H0 70.0
+python scripts/data_prep/make_lensed_dl.py --out lensed_tt_h70.npz --H0 70.0
 ```
 and pass it as `dl`, e.g. `kwargs: "{'fwhm_arcmin': 1.6, 'dl': np.load('lensed_tt_h70.npz')['dl']}"` (with `numpy: np` in `imports`).
 `dl` is D_l in uK_CMB^2 indexed by l and needs entries up to l=10000. When simulating a map (`sim: True`, `wnoise: False`) the noise is

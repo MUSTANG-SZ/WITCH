@@ -1,8 +1,8 @@
 #!/bin/bash
 # Per dataset posterior predictive chi-squared and Q_DMAP for a joint fit and a fit of one of its datasets alone,
-# see scripts/joint_consistency.py. Results go to /scratch/jorlo/joint_consistency_<jobid>.yaml (+ _draws.npz), read by
+# see scripts/analysis/joint_consistency.py. Results go to /scratch/jorlo/joint_consistency_<jobid>.yaml (+ _draws.npz), read by
 # notebooks/joint_consistency.ipynb.
-# Usage: sbatch scripts/joint_consistency.sbatch [<joint outdir> <M2 only outdir>] [script options, e.g. --noise initial]
+# Usage: sbatch scripts/analysis/joint_consistency.sbatch [<joint outdir> <M2 only outdir>] [script options, e.g. --noise initial]
 # Defaults to the MOOJ1142 joint and M2 only fits on the 10' grid. The run directories are given before any options.
 # Same layout as the joint fits: 107 ranks = 1 per M2 TOD + 1 for the ACT map.
 #SBATCH --job-name=witch_joint_consistency
@@ -49,5 +49,5 @@ fi
 
 cd /scratch/jorlo
 # --cpu-bind=none: binding ranks to cores can deadlock XLA's CPU runtime
-srun --cpu-bind=none python /home/jorlo/dev/WITCH/scripts/joint_consistency.py "$JOINT" "$M2" \
+srun --cpu-bind=none python /home/jorlo/dev/WITCH/scripts/analysis/joint_consistency.py "$JOINT" "$M2" \
     --out "/scratch/jorlo/joint_consistency_${SLURM_JOB_ID}.yaml" "$@"

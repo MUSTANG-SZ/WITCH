@@ -18,10 +18,10 @@ the model).
 
 Run it under MPI like the joint fit, one task per TOD plus one for the ACT map:
 
-    srun -n 107 python scripts/joint_consistency.py <joint outdir> <M2 only outdir> --out consistency.yaml
-    srun -n 5 python scripts/joint_consistency.py <joint outdir> <M2 only outdir> --out consistency.yaml --debug
+    srun -n 107 python scripts/analysis/joint_consistency.py <joint outdir> <M2 only outdir> --out consistency.yaml
+    srun -n 5 python scripts/analysis/joint_consistency.py <joint outdir> <M2 only outdir> --out consistency.yaml --debug
 
-or with scripts/joint_consistency.sbatch on Trillium.
+or with scripts/analysis/joint_consistency.sbatch on Trillium.
 """
 
 import argparse

@@ -19,7 +19,7 @@ Example setup yaml:
                                                         value: [-5.0, 0.0. 5.0]
 
 Usage:
-        python tools/grid_search.py setup.yaml
+        python scripts/configs/grid_search.py setup.yaml
 """
 
 import argparse

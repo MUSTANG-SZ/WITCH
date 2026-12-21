@@ -7,7 +7,7 @@ repeated from every starting value given with `--start`, and from every combinat
 given for more than one parameter.
 
 Example:
-    python scripts/compare_bridge.py configs/J2336/J2336_bridge.yaml --start r_c=60,120,200,400
+    python scripts/analysis/compare_bridge.py configs/J2336/J2336_bridge.yaml --start r_c=60,120,200,400
 """
 
 import argparse

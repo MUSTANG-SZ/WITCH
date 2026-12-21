@@ -8,7 +8,7 @@ The blue lines mark the LM best fit.
 
 Usage
 -----
-    python examples/a399_401_corner.py --dir <fit output dir> --out reports/a399_401_fig4.png [--debug]
+    python scripts/analysis/a399_401_corner.py --dir <fit output dir> --out reports/a399_401_fig4.png [--debug]
 """
 
 import argparse

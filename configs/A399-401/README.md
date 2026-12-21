@@ -48,19 +48,19 @@ extra and set `JAX_PLATFORMS=cuda` (see Installation in `docs/getting_started.md
     The plot of the tiles saved next to the bundle should show the 7 background tiles the paper used, without
     the E tile, which has dust in it.
 
-2. Get the bridge significance W. `scripts/compare_bridge.py` fits each bridge model and the same model without its
+2. Get the bridge significance W. `scripts/analysis/compare_bridge.py` fits each bridge model and the same model without its
    bridge. The bridge models have several local minima, so their fits start from several values:
 
     ```
-    python scripts/compare_bridge.py configs/A399-401/A399-401_mesa.yaml --start l0=540,740,900 --start w0=480,650,780 --out w/ellip_mesa.json
-    python scripts/compare_bridge.py configs/A399-401/A399-401_circ_mesa.yaml --start l0=420,720,1000 --start w0=420,840 --out w/circ_mesa.json
-    python scripts/compare_bridge.py configs/A399-401/A399-401_3ellip.yaml --start r_1_b=500,960 --start r_2_b=400,768 --out w/3ellip.json
+    python scripts/analysis/compare_bridge.py configs/A399-401/A399-401_mesa.yaml --start l0=540,740,900 --start w0=480,650,780 --out w/ellip_mesa.json
+    python scripts/analysis/compare_bridge.py configs/A399-401/A399-401_circ_mesa.yaml --start l0=420,720,1000 --start w0=420,840 --out w/circ_mesa.json
+    python scripts/analysis/compare_bridge.py configs/A399-401/A399-401_3ellip.yaml --start r_1_b=500,960 --start r_2_b=400,768 --out w/3ellip.json
     ```
 
 3. Compare with Table 2 of the paper:
 
     ```
-    python scripts/check_hincks_fit.py $WITCH_OUTROOT/A399-401/acty --w w --fig pulls.png
+    python scripts/analysis/check_hincks_fit.py $WITCH_OUTROOT/A399-401/acty --w w --fig pulls.png
     ```
 
     This converts the samples to the paper's parameters and weights them to its priors. These are flat in the peak y,

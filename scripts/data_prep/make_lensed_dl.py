@@ -8,9 +8,9 @@ script. Use it to store a spectrum for another cosmology, which can then be load
 
 Usage
 -----
-    python scripts/make_lensed_dl.py --out witch/data/lensed_tt_planck2018.npz
-    python scripts/make_lensed_dl.py --out lensed_tt_h70.npz --H0 70.0
-    python scripts/make_lensed_dl.py --out /tmp/test.npz --debug
+    python scripts/data_prep/make_lensed_dl.py --out witch/data/lensed_tt_planck2018.npz
+    python scripts/data_prep/make_lensed_dl.py --out lensed_tt_h70.npz --H0 70.0
+    python scripts/data_prep/make_lensed_dl.py --out /tmp/test.npz --debug
 """
 
 import argparse

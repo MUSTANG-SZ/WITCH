@@ -95,7 +95,7 @@ fitting:
   chitol: 1e-5
 
 # Run on a GPU (the gpu extra, JAX_PLATFORMS=cuda). The priors of the paper are flat in peak y, r_c and R with R < 1, which
-# scripts/check_hincks_fit.py gets by weighting the samples.
+# scripts/analysis/check_hincks_fit.py gets by weighting the samples.
 mcmc:
   run: True
   method: mh
