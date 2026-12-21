@@ -9,6 +9,7 @@ name: "SIM_MCMC"
 
 mcmc:
   run: True
+  method: hmc
   num_steps: 1000
   num_leaps: 5
   sample_which: -1

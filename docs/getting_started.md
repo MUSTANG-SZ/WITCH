@@ -7,7 +7,7 @@ Useful things that will not be covered in this guide are:
 * How to add new datasets to `WITCH`
 * Every single configuration file option
 * Joint fitting
-* Tuning HMC parameters
+* Tuning the MCMC samplers
 * Adding new substructures
 * How to build your model
 * How each dataset works
@@ -145,37 +145,36 @@ coords:
 ```
 
 Two other sections commonly used desired in the `base` unit are those that control the settings
-for the Levenberg–Marquardt fit and Hamiltonian Monte Carlo.
-The details of these two algorithms and how to tune them will be discussed in a later guide but the settings
-below encompass all options for both:
+for the Levenberg–Marquardt fit and the MCMC.
+The details of these algorithms and how to tune them will be discussed in a later guide, the settings
+you will usually want are:
 
 ```yaml
 # Setting for the Levenberg–Marquardt fitter
 fitting:
   maxiter: 10 # Maximum fit iterations per round of fitting
   chitol: 1e-5 # Change in chisq that we consider to be converged
-# Settings for MCMC, see the Metropolis-Hastings section below for method: mh
+# Settings for the MCMC, see the sections below for all of the options of each sampler
 mcmc:
-  run: True # If this is false the chain will not be run
-  num_steps: 1000 # The number of samples in the chain
-  num_leaps: 10 # The number of iterations of the leapfrog algorithm to run at each step
-  step_size: .02 # The step size to use in the chain
-  sample_which: -2 # Which parameters to sample, -2 will sample any parameters that we have tried to fit
+  run: True # If this is false the chains will not be run
+  method: mh # The sampler, mh (Metropolis-Hastings, the default) or hmc (Hamiltonian Monte Carlo)
+  num_steps: 10000 # The number of samples in each chain
+  num_chains: 4 # The number of independent chains
+  burn_in: 0.1 # The fraction of each chain to discard
 ```
 
-to better understand what these fields are read the documentation for [`fit_dataset`](https://mustang-sz.github.io/WITCH/latest/reference/fitting/#witch.fitting.fit_dataset) and [`run_mcmc`](https://mustang-sz.github.io/WITCH/latest/reference/fitting/#witch.fitting.run_mcmc)
+to better understand what these fields are read the documentation for [`run_lmfit`](https://mustang-sz.github.io/WITCH/latest/reference/fitting/#witch.fitting.run_lmfit), [`run_mh`](https://mustang-sz.github.io/WITCH/latest/reference/metropolis_hastings/#witch.metropolis_hastings.run_mh) and [`run_mcmc`](https://mustang-sz.github.io/WITCH/latest/reference/fitting/#witch.fitting.run_mcmc) (the Hamiltonian sampler).
 
 ### Metropolis-Hastings MCMC
 
-Besides the Hamiltonian sampler above, the `mcmc` block can run a Metropolis-Hastings (MH) sampler by setting `method: mh`.
-The default is `method: hmc`, so existing configs are unchanged.
-By default MH runs after the Levenberg–Marquardt rounds and starts from the best fit.
+The default sampler is Metropolis-Hastings (MH).
+Unless `lm: False` is set it runs after the Levenberg–Marquardt rounds and starts from the best fit.
 Only parameters that are being fit (`to_fit`) are sampled.
 
 ```yaml
 mcmc:
   run: True
-  method: mh            # hmc (default) or mh
+  method: mh            # mh (default) or hmc
   lm: True              # False skips the LM rounds and samples from the starting parameters
   num_steps: 10000      # Samples per chain
   num_chains: 4         # Number of independent chains
@@ -188,6 +187,7 @@ mcmc:
   joint: True           # True: joint likelihood over all datasets (MPI aware, chains run serially)
                         # False: independent chains in threads using a single dataset
   dataset_index: 0      # Dataset to use when joint is False
+  chain_mode: serial    # serial: one chain after the other, vmap: all chains in lockstep, faster on GPUs (joint only)
 ```
 
 The `cov` proposal uses the covariance from the LM fit, scaled by `2.38/sqrt(n_fit)`, and falls back to the `diag` proposal if it is unusable (e.g. `lm: False` where no covariance exists).
@@ -196,6 +196,25 @@ The median and standard deviation of the post burn-in samples are written to the
 Outputs in the output directory are `samples_mcmc.npz` (`samples` with the fit parameters as columns, plus `chains` with shape `(num_chains, num_steps, n_par)`, `acceptance_rates`, `par_names` and `to_fit`), `par_results_mcmc.dill`, `results_mcmc.yaml` and `corner.png`.
 Acceptance rates are printed at the end of the run; aim for roughly 20-40%, and lower `prior_err_scale` if it is much smaller.
 The standalone `tools/manual_mcmc.py` script is kept for legacy use.
+
+### Hamiltonian Monte Carlo
+
+`method: hmc` runs a single Hamiltonian Monte Carlo (HMC) chain instead, with its own settings:
+
+```yaml
+mcmc:
+  run: True
+  method: hmc
+  num_steps: 5000    # Samples in the chain
+  num_leaps: 10      # Leapfrog steps per sample
+  step_size: 0.02    # Size of each leapfrog step
+  sample_which: -1   # Which parameters to sample, see the `run_mcmc` docs
+  burn_in: 0.1       # Fraction of the chain to discard
+  max_tries: 20      # See the `run_mcmc` docs
+```
+
+MH was not always the default: configs written before it was need `method: hmc` to keep running HMC, since MH ignores
+`num_leaps`, `step_size` and `sample_which`.
 
 The final section that you will usually want in the `base` config is one that defines out datasets.
 This can be quite complicated and will vary depending on your dataset.
@@ -276,13 +295,13 @@ coords:
 fitting:
   maxiter: 10 # Maximum fit iterations per round of fitting
   chitol: 1e-5 # Change in chisq that we consider to be converged
-# Settings for HMC
+# Settings for the MCMC
 mcmc:
-  run: True # If this is false the chain will not be run
-  num_steps: 1000 # The number of samples in the chain
-  num_leaps: 10 # The number of iterations of the leapfrog algorithm to run at each step
-  step_size: .02 # The step size to use in the chain
-  sample_which: -2 # Which parameters to sample, -2 will sample any parameters that we have tried to fit
+  run: True # If this is false the chains will not be run
+  method: mh # The sampler, mh (Metropolis-Hastings, the default) or hmc (Hamiltonian Monte Carlo)
+  num_steps: 10000 # The number of samples in each chain
+  num_chains: 4 # The number of independent chains
+  burn_in: 0.1 # The fraction of each chain to discard
 datasets:
   mustang2:
     # These fields need to be set regardless of the dataset

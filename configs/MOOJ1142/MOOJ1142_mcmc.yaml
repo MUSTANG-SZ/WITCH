@@ -79,6 +79,7 @@ fitting:
   chitol: 1e-5 # Change in chisq that we consider to be converged
 mcmc:
   run: True
+  method: hmc
   num_steps: 1000
   num_leaps: 10
   step_size: 1e-3

@@ -659,9 +659,9 @@ def _run_mcmc(cfg, metamodel, nonpara=False, noise_signal=None):
     )
 
     mcfg = cfg["mcmc"]
-    method = str(mcfg.get("method", "hmc")).lower()
-    if method not in ("hmc", "mh"):
-        raise ValueError(f"Unknown mcmc method {method}, must be 'hmc' or 'mh'")
+    method = str(mcfg.get("method", "mh")).lower()
+    if method not in ("mh", "hmc"):
+        raise ValueError(f"Unknown mcmc method {method}, must be 'mh' or 'hmc'")
     extras = {}
     t1 = time.time()
     if method == "mh":

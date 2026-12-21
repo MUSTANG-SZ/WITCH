@@ -12,6 +12,7 @@ constants:
 
 mcmc:
   run: True
+  method: hmc
   num_steps: 100
   sample_which: -1
   step_size: 3e-8

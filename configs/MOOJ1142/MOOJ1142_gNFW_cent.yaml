@@ -19,6 +19,7 @@ datasets:
 
 mcmc:
   run: True
+  method: hmc
   num_steps: 1000
   sample_which: -1
 

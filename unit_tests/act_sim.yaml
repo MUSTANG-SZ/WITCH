@@ -63,6 +63,7 @@ sim: True # If True use TODs to make noise and add a simulated cluster
 
 mcmc:
   run: True
+  method: hmc
   num_steps: 1000
   num_leaps: 10
   step_size: .6e-9

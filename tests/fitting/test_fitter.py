@@ -1,7 +1,7 @@
 """
 The fit bookkeeping in fitter.py and cfg_loader.py: output dirs and archiving old runs, the order
-of the fitting rounds, checkpoints, the noise re-estimate, datasets left out of the fit, and
-white noise TOD sims.
+of the fitting rounds, checkpoints, the default sampler, the noise re-estimate, datasets left out of
+the fit, and white noise TOD sims.
 """
 
 from copy import copy
@@ -309,6 +309,31 @@ def test_resume_from_checkpoint(
     checkpoint(outdir, "round_2.pkl", 2, 2.0, r_map=40.0)
     with pytest.raises(ValueError, match="incompatible"):
         resume(outdir, 2)
+
+
+def test_mcmc_method(
+    tod_metamodel, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The `mcmc` block samples with Metropolis-Hastings unless told otherwise, unknown samplers are refused."""
+    cfg = {
+        "outdir": str(tmp_path),
+        "mcmc": {
+            "num_steps": 20,
+            "num_chains": 2,
+        },
+    }
+    # The results files need the whole config, only the samples are checked here
+    monkeypatch.setattr(fitter, "_save_model", lambda *args, **kwargs: None)
+
+    # With no method the samples are MH's: only MH saves its separate chains, here 2 of 20 steps in 4 parameters
+    fitter._run_mcmc(cfg, tod_metamodel(comm=MPI.COMM_WORLD))
+    samples = np.load(tmp_path / "samples_mcmc.npz")
+    assert samples["chains"].shape == (2, 20, 4)
+
+    # A sampler that doesn't exist is an error, not the default
+    cfg["mcmc"]["method"] = "gibbs"
+    with pytest.raises(ValueError, match="gibbs"):
+        fitter._run_mcmc(cfg, tod_metamodel(comm=MPI.COMM_WORLD))
 
 
 def test_white_noise_sim_has_the_noise_of_the_data():
