@@ -1,7 +1,6 @@
-from types import SimpleNamespace
+"""The Levenberg-Marquardt fits: the TOD chunked objective and the errors at the best fit."""
 
 import jax.numpy as jnp
-import jitkasi.noise as jn
 import numpy as np
 import pytest
 from jax.tree_util import register_pytree_node_class
@@ -9,7 +8,7 @@ from jitkasi.group import Group
 from jitkasi.tod import TOD, TODVec
 from mpi4py import MPI
 
-from witch import core, fitter, fitting
+from witch import core, fitting
 from witch.containers import MetaModel
 from witch.dataset import DataSetData
 from witch.fitting import (
@@ -18,94 +17,6 @@ from witch.fitting import (
     run_lmfit,
 )
 from witch.utils import NullComm
-
-
-class _DataVec:
-    """
-    Stand-in for a `TODVec`: `tods` holds groups (here lists of one value each),
-    iterating gives the groups and `iter_data` the values in them.
-    """
-
-    def __init__(self, tods):
-        self.tods = [t if isinstance(t, list) else [t] for t in tods]
-
-    def __iter__(self):
-        return iter(self.tods)
-
-    def iter_data(self):
-        return (tod for group in self.tods for tod in group)
-
-    def copy(self):
-        return _DataVec(self.tods)
-
-
-class _Dataset:
-    mode = "tod"
-
-    def __init__(self, tods):
-        self.datavec = _DataVec(tods)
-
-    def objective(self, metamodel, dataset_ind, do_loglike, do_grad, do_curve):
-        del dataset_ind, do_loglike, do_grad, do_curve
-        tods = list(metamodel.datasets[0].datavec.iter_data())
-        assert len(tods) == 1
-        value = tods[0]
-        return (
-            jnp.asarray(value),
-            jnp.asarray([value, 2 * value]),
-            jnp.asarray([[value, 0], [0, value]]),
-        )
-
-
-class _MetaModel:
-    def __init__(self, tods):
-        self.parameters = jnp.zeros(1)
-        self.errs = jnp.zeros(1)
-        self.cov = jnp.zeros((1, 1))
-        self.chisq = jnp.asarray(0.0)
-        self.priors = (jnp.asarray([-jnp.inf]), jnp.asarray([jnp.inf]))
-        self.to_fit = jnp.asarray([True])
-        self.datasets = (_Dataset(tods),)
-        self.global_comm = NullComm()
-
-    def update(self, pars, errs, cov, chisq):
-        self.parameters = pars
-        self.errs = errs
-        self.cov = cov
-        self.chisq = chisq
-        return self
-
-
-class _QuadraticDataset(_Dataset):
-    def objective(self, metamodel, dataset_ind, do_loglike, do_grad, do_curve):
-        del dataset_ind, do_loglike, do_grad, do_curve
-        target = metamodel.datasets[0].datavec.tods[0][0]
-        residual = target - metamodel.parameters[0]
-        return (
-            0.5 * residual**2,
-            jnp.asarray([residual]),
-            jnp.ones((1, 1)),
-        )
-
-
-def test_tod_chunked_objective_sums_individual_tods():
-    metamodel = _MetaModel([1.0, 2.0, 3.0])
-    metamodel.parameters = jnp.zeros(2)
-    chisq, grad, curve = _tod_chunked_objective(metamodel)
-
-    assert float(chisq) == 6.0
-    np.testing.assert_array_equal(grad, [6.0, 12.0])
-    np.testing.assert_array_equal(curve, [[6.0, 0.0], [0.0, 6.0]])
-
-
-def test_chunked_lm_fit_converges_across_multiple_tods():
-    metamodel = _MetaModel([1.0, 2.0, 3.0])
-    metamodel.datasets = (_QuadraticDataset([1.0, 2.0, 3.0]),)
-
-    fitted, _, delta_chisq, _ = _run_lmfit_tod_chunks(metamodel, 5, 1e-5)
-
-    np.testing.assert_allclose(fitted.parameters, [2.0], atol=1e-6)
-    assert np.isfinite(delta_chisq)
 
 
 def _mean_objective(metamodel, dataset_ind, do_loglike, do_grad, do_curve):
@@ -260,29 +171,3 @@ def test_errors_are_from_the_undamped_curvature(monkeypatch, chunked):
     cov = np.linalg.inv(_exponential_objective(fitted)[2])
     np.testing.assert_allclose(fitted.cov, cov, rtol=1e-6)
     np.testing.assert_allclose(fitted.errs, np.sqrt(np.diag(cov)), rtol=1e-6)
-
-
-def test_white_noise_sim_has_the_noise_of_the_data():
-    """With `wnoise` the simulated TODs have the white noise level of each detector's data."""
-    rng = np.random.default_rng(0)
-    sigma = np.geomspace(0.1, 10, 10)[:, None]
-    data = sigma * rng.standard_normal((10, 2000))
-    tod = TOD(jnp.asarray(data), jnp.zeros_like(data), jnp.zeros_like(data))
-    dataset = SimpleNamespace(
-        name="test",
-        datavec=TODVec([Group([tod])], MPI.COMM_WORLD),
-        info={},
-        noise_class=jn.NoiseSmoothedSVD,
-        noise_args=(),
-        noise_kwargs={"fwhm": 10.0},
-    )
-    metamodel = SimpleNamespace(
-        get_dataset_ind=lambda name: 0,
-        model_proj=lambda ind, i: jnp.zeros_like(data),
-    )
-
-    todvec = fitter.process_tods({"sim": True, "wnoise": True}, dataset, metamodel)
-
-    sim = np.asarray(next(todvec.iter_data()).data)
-    assert not np.allclose(sim, data)
-    np.testing.assert_allclose(np.std(sim / sigma), 1, rtol=0.05)

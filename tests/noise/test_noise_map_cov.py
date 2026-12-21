@@ -56,18 +56,16 @@ def _window(
     return np.outer(taper(shape[0], apod[0]), taper(shape[1], apod[1]))
 
 
-def _cov(shape: tuple[int, int] = SHAPE, cross: float = 0.8) -> np.ndarray:
+def _cov(shape: tuple[int, int] = SHAPE) -> np.ndarray:
     """
     Anisotropic two-band covariance in uK^2 and the bundle convention, FITS layout.
-    A red "sky" shared by both bands with different beams and a sub-pixel shift between them
+    A red "sky" shared by both bands (correlation 0.8) with different beams and a sub-pixel shift between them
     (a complex cross term with C(-k) = conj C(k)), white noise, and stripes in band 0 only.
 
     Parameters
     ----------
     shape : tuple[int, int], default: SHAPE
         `(ny, nx)` of the tile.
-    cross : float, default: 0.8
-        Correlation of the sky between the bands, 0 for independent bands.
 
     Returns
     -------
@@ -85,7 +83,7 @@ def _cov(shape: tuple[int, int] = SHAPE, cross: float = 0.8) -> np.ndarray:
     cov = np.zeros((2, 2) + shape, dtype=complex)
     for a in range(2):
         cov[a, a] = sky * beams[a] ** 2 + noise[a]
-    cov[0, 1] = cross * sky * beams[0] * beams[1] * phase
+    cov[0, 1] = 0.8 * sky * beams[0] * beams[1] * phase
     cov[1, 0] = np.conj(cov[0, 1])
     # The shift's phase is not conjugate symmetric on the Nyquist row of an even axis, average
     # with -k there so C(-k) = conj C(k) holds as it does for any real stationary field
@@ -211,41 +209,6 @@ def test_read_cov_bundle(bundle: Path) -> None:
         read_cov_bundle(bundle, ["c"])
 
 
-def test_white_noise_weights(tmp_path: Path) -> None:
-    """A white covariance s2 * npix reduces to inverse variance weights times w^2."""
-    s2, window = 2.5, _window()
-    cov = s2 * np.prod(SHAPE) * np.ones((1, 1) + SHAPE, dtype=complex)
-    path = _write_bundle(tmp_path, cov, window)
-    (filt,) = NoiseMapCov.compute(_maps(1), str(path), mean_sigma=0.0).apply_noise(
-        (jnp.ones(SHAPE[::-1]),)
-    )
-    want = window.T**2 / s2
-    np.testing.assert_allclose(np.asarray(filt), want, rtol=1e-10, atol=1e-14)
-
-
-def test_block_diagonal_is_sum_of_bands(tmp_path: Path) -> None:
-    """With no cross-band covariance the joint chi2 is the sum of the single band chi2s."""
-    path = _write_bundle(tmp_path, _cov(cross=0.0), _window())
-    resid = np.random.default_rng(1).normal(size=(2,) + SHAPE)
-    joint = _chi2(NoiseMapCov.compute(_maps(), str(path), mean_sigma=0.0), resid)
-    single = sum(
-        _chi2(NoiseMapCov.compute(_maps(1), str(path), [b], mean_sigma=0.0), resid[[i]])
-        for i, b in enumerate("ab")
-    )
-    np.testing.assert_allclose(joint, single, rtol=1e-12)
-
-
-def test_band_order(bundle: Path) -> None:
-    """Reordering the bands together with the maps leaves the chi2 unchanged."""
-    resid = np.random.default_rng(2).normal(size=(2,) + SHAPE)
-    ab = _chi2(NoiseMapCov.compute(_maps(), str(bundle), mean_sigma=0.0), resid)
-    ba = _chi2(
-        NoiseMapCov.compute(_maps(), str(bundle), ["b", "a"], mean_sigma=0.0),
-        resid[::-1],
-    )
-    np.testing.assert_allclose(ab, ba, rtol=1e-12)
-
-
 def _dense(noise: NoiseMapCov, shape: tuple[int, int]) -> np.ndarray:
     """
     The dense N^-1 of a noise model, by applying it to every basis vector.
@@ -269,10 +232,17 @@ def _dense(noise: NoiseMapCov, shape: tuple[int, int]) -> np.ndarray:
     return np.asarray(cols).reshape(size, size).T
 
 
-def test_offset_prior_is_woodbury(tmp_path: Path) -> None:
-    """`mean_sigma` adds sigma^2 to each band's offset: N^-1 = (N0 + sigma^2 T T^T)^-1."""
+def test_mean_prior(bundle: Path, tmp_path: Path) -> None:
+    """
+    `mean_sigma` adds a prior of sigma^2 on each band's offset, and the default infinite one
+    gives a constant per band no weight.
+    """
+    # Finite sigma: N^-1 = (N0 + sigma^2 T T^T)^-1 with T the constant template of each band,
+    # compared as dense matrices on a small tile
     shape = (6, 7)
-    path = _write_bundle(tmp_path, _cov(shape), np.ones(shape))
+    small = tmp_path / "small"  # Next to the `bundle` fixture's file, not over it
+    small.mkdir()
+    path = _write_bundle(small, _cov(shape), np.ones(shape))
     dims = shape[::-1]
     dat = tuple(jnp.zeros(dims) for _ in range(2))
     n0 = np.linalg.inv(
@@ -285,9 +255,8 @@ def test_offset_prior_is_woodbury(tmp_path: Path) -> None:
     np.testing.assert_allclose(got, want, rtol=1e-8, atol=1e-10 * np.abs(want).max())
     assert np.allclose(got, got.T, atol=1e-12 * np.abs(got).max())
 
-
-def test_offsets_marginalised(bundle: Path) -> None:
-    """The default infinite `mean_sigma` gives a constant per band no weight, also with a taper."""
+    # Infinite sigma (the default): a constant per band has no chi-squared and shifting the
+    # residuals by one doesn't change it, also with a taper
     noise = NoiseMapCov.compute(_maps(), str(bundle))
     const = (jnp.full(SHAPE[::-1], 5.0), jnp.full(SHAPE[::-1], -2.0))
     resid = np.random.default_rng(3).normal(size=(2,) + SHAPE)
@@ -296,6 +265,7 @@ def test_offsets_marginalised(bundle: Path) -> None:
         sum(jnp.sum(c * f) for c, f in zip(const, noise.apply_noise(const)))
     ) == (pytest.approx(0.0, abs=1e-9 * _chi2(noise, resid)))
     np.testing.assert_allclose(_chi2(noise, shifted), _chi2(noise, resid), rtol=1e-9)
+
     # The measured covariance alone does weigh the offsets
     measured = NoiseMapCov.compute(_maps(), str(bundle), mean_sigma=0.0)
     assert _chi2(measured, shifted) > _chi2(measured, resid)

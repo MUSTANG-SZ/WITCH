@@ -4,7 +4,6 @@ Analytical 2D solutions for structure profiles
 
 import jax.numpy as jnp
 import numpy as np
-from scipy.special import gamma
 
 from witch.grid import transform_grid
 
@@ -63,27 +62,6 @@ def gaussian_2d_integrated(
     amp_integrated = amp * jnp.sqrt(2 * jnp.pi) * sigma
 
     return amp_integrated * jnp.exp(-r_sq / (2 * sigma**2))
-
-
-def cylindrical_beta_2d_analytical(
-    dx: float,
-    dy: float,
-    dz: float,
-    L: float,
-    theta: float,
-    phi: float,
-    P0: float,
-    r_c: float,
-    beta: float,
-    xyz: tuple,
-) -> jnp.ndarray:
-    """
-    Wrapper around structure.cylindrical_beta_2d for use in tests.
-    phi=0 means cylinder is along line of sight, sec(phi)=1.
-    """
-    from witch import structure
-
-    return structure.cylindrical_beta_2d(dx, dy, dz, L, theta, phi, P0, r_c, beta, xyz)
 
 
 def add_uniform_2d_analytical(

@@ -9,7 +9,7 @@ import dill
 import numpy as np
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 JOINT_DIR = REPO_ROOT / "unit_tests" / "joint"
 DATA_ROOT = Path(os.environ.get("WITCH_DATROOT", Path.home())) / "MOOJ1142"
 NTODS = 8

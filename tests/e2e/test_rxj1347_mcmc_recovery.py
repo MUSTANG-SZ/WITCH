@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 RXJ1347_MH_CONFIG = REPO_ROOT / "unit_tests" / "RXJ1347_mh.yaml"
 TOD_ROOT = Path(os.environ.get("WITCH_DATROOT", Path.home())) / "RXJ1347" / "mustang2"
 RXJ1347_TODS = sorted(TOD_ROOT.glob("Signal_TOD*.fits"))

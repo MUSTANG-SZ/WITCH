@@ -1,6 +1,6 @@
 # Simulated MUSTANG2-only fit of a simple cluster: gNFW + shock + point source.
 # This is the M2 half of the joint ACT + M2 recovery test, see joint_sim_act_m2.yaml
-# for the joint version and tests/test_joint_act_m2_recovery.py for the test itself.
+# for the joint version and tests/e2e/test_joint_act_m2_recovery.py for the test itself.
 # The signal is injected into sign flipped real MOOJ1142 TODs so the noise is realistic.
 # Run with one MPI task per TOD, ie: srun -n 8 witcher joint_sim_m2.yaml
 name: "MOOJ1142" # Used for the TOD blacklist as well as the output path

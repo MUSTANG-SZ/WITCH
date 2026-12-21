@@ -43,6 +43,10 @@ include = ["witch"]
 [tool.setuptools.package-data]
 witch = ["data/*.npz"]
 
+[tool.pytest.ini_options]
+# Plain `pytest` would also collect old checkouts kept under reports/
+testpaths = ["tests"]
+
 [tool.commitizen]
 name = "cz_conventional_commits"
 tag_format = "$version"

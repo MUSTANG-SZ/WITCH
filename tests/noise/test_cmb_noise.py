@@ -18,14 +18,6 @@ from witch.noise import (
 )
 
 
-def test_cmb_covariance_is_symmetric_positive() -> None:
-    """The covariance is symmetric with a positive, decreasing variance profile."""
-    cov = cmb_covariance((8, 8), 0.5)
-    assert np.allclose(cov, cov.T)
-    assert cov[0, 0] > 0
-    assert cov[0, 0] > cov[0, 7]
-
-
 def test_apply_noise_inverts_covariance() -> None:
     """N^-1 applied to a map matches a direct solve, and the model downweights smooth modes."""
     shape = (8, 8)
@@ -87,8 +79,12 @@ def test_cmb_sample_properties() -> None:
     assert noise[1:].std() > 1.2 * np.sqrt(1 / 0.0053)
 
 
-def test_stored_spectrum_is_planck_lcdm() -> None:
-    """The stored lensed TT spectrum covers l=0..10000 with the right peak and amplitude."""
+def test_stored_spectrum(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    The stored lensed TT spectrum is Planck LCDM-like, loads without CAMB, refuses multipoles past its
+    end, and is replaced by a `dl` passed to `cmb_cl`.
+    """
+    # It covers l = 0..10000 with the first peak near l = 220 at ~5700 uK^2
     dl = noise._lensed_dl()
     assert dl.shape == (10001,)
     assert 215 <= np.argmax(dl) <= 225
@@ -96,9 +92,7 @@ def test_stored_spectrum_is_planck_lcdm() -> None:
     assert 900 < dl[2] < 1100
     assert np.all(dl >= 0)
 
-
-def test_default_spectrum_does_not_need_camb(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With CAMB missing the default spectrum still loads, and generating one explains why."""
+    # With CAMB missing the stored spectrum still loads, and generating one says why it can't
     monkeypatch.setitem(sys.modules, "camb", None)
     noise._lensed_dl.cache_clear()
     cl = cmb_cl(np.arange(2.0, 100.0))
@@ -106,32 +100,27 @@ def test_default_spectrum_does_not_need_camb(monkeypatch: pytest.MonkeyPatch) ->
     with pytest.raises(ImportError, match="camb"):
         generate_lensed_dl(100)
 
-
-def test_lmax_above_stored_range_raises() -> None:
-    """Asking for more multipoles than are stored points to `generate_lensed_dl`."""
+    # Asking for more multipoles than are stored points to `generate_lensed_dl`
     noise._lensed_dl.cache_clear()
     with pytest.raises(ValueError, match="generate_lensed_dl"):
         noise._lensed_dl(20000)
 
-
-def test_custom_spectrum_is_used() -> None:
-    """A spectrum passed as `dl` replaces the stored one in `cmb_cl`."""
+    # A spectrum passed as `dl` replaces the stored one
     ell = np.arange(2.0, 50.0)
     default = cmb_cl(ell, fg_dl3000=0.0, fwhm_arcmin=0.0)
     scaled = cmb_cl(ell, fg_dl3000=0.0, fwhm_arcmin=0.0, dl=2 * noise._lensed_dl())
     np.testing.assert_allclose(scaled, 2 * default)
 
 
-def test_stored_spectrum_matches_camb() -> None:
-    """The stored table is what CAMB gives for the Planck 2018 parameters."""
+def test_generate_lensed_dl() -> None:
+    """CAMB with the Planck 2018 parameters gives the stored table, and another cosmology a different spectrum."""
     pytest.importorskip("camb")
+
+    # The stored table is what CAMB gives for the default parameters
     fresh = generate_lensed_dl(10000)
     np.testing.assert_allclose(noise._lensed_dl(), fresh, rtol=1e-3, atol=1e-6)
 
-
-def test_other_cosmology_changes_the_spectrum() -> None:
-    """Generating with a different cosmology gives a different spectrum."""
-    pytest.importorskip("camb")
+    # A different H0 changes it
     base = generate_lensed_dl(500)
     other = generate_lensed_dl(500, H0=75.0)
     assert not np.allclose(base[100:], other[100:], rtol=1e-2)

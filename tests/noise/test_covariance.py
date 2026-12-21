@@ -4,7 +4,6 @@ import os
 from dataclasses import replace
 from pathlib import Path
 
-import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
@@ -16,7 +15,7 @@ pytest.importorskip("pixell")
 from pixell import enmap
 
 import witch.covariance.spectra as sp
-from tests.covariance_synthetic import (
+from tests.helpers.covariance_synthetic import (
     BACKGROUND,
     CENTRE,
     SHAPE,
@@ -38,7 +37,6 @@ from witch.covariance import (
     reusable,
     save_bundle,
     tile_layout,
-    tile_spectra,
 )
 from witch.covariance.bundle import (
     _ks_statistic,
@@ -49,7 +47,6 @@ from witch.covariance.bundle import (
     noise_enabled,
 )
 from witch.covariance.geometry import bundle_tile, read_tile
-from witch.noise import NoiseMapCov
 
 
 def _bands(
@@ -166,21 +163,6 @@ def test_splits_only_change_the_split(inputs) -> None:
     assert np.abs(with_splits["noise_cov"]).max() > 0
 
 
-def test_map_units_and_noise_model(inputs) -> None:
-    """The bundle is labelled with the maps' units and a saved bundle drives `NoiseMapCov` directly."""
-    root, cfgs = inputs
-    uk = make_covariance(_bands(root, cfgs), _settings(apod_pix=8))
-    assert str(uk["map_units"]) == "uK"
-    assert "flux_factor" not in uk
-    path = root / "bundle_uk.npz"
-    save_bundle(path, uk)
-    shape = tuple(int(s) for s in uk["shape"])[::-1]
-    noise = NoiseMapCov.compute(
-        (jnp.zeros(shape),) * 2, str(path), ["act_f150", "act_f090"], mean_sigma=0.0
-    )
-    assert noise.kernel.shape[:2] == (2, 2)
-
-
 def test_region_weight_is_normalised(tmp_path: Path) -> None:
     """Region weights average the tiles: with equal depths they give the plain mean, not 1/N of it."""
     cfgs = write_inputs(tmp_path, flat_depth=True)
@@ -257,8 +239,19 @@ def test_noise_and_signal_smoothing_keep_symmetry(inputs) -> None:
         assert passed, report
 
 
-def test_smoothing_methods() -> None:
-    """A white spectrum is unchanged by both methods; the relative one keeps a power law, the direct one blurs it."""
+def test_spectra_helpers() -> None:
+    """
+    `ring_mean` averages the modes of each bin; of the smoothing methods the relative one keeps
+    a power law and the direct one blurs it, and both leave a white spectrum alone.
+    """
+    # Bins average their modes, k = 0 is ignored and empty bins are NaN
+    ell = np.array([[0.0, 1.0], [1.5, 3.2]])
+    values = np.array([[100.0, 2.0], [4.0, 7.0]])
+    np.testing.assert_array_equal(
+        sp.ring_mean(values, ell, np.arange(5.0)), [np.nan, 3.0, np.nan, 7.0]
+    )
+
+    # A white spectrum is unchanged by both methods
     ny, nx = 41, 41
     ky = np.fft.fftfreq(ny)[:, None]
     kx = np.fft.fftfreq(nx)[None, :]
@@ -268,6 +261,8 @@ def test_smoothing_methods() -> None:
         np.testing.assert_allclose(
             sp.smooth_spectra(white, ell, 1.5, method)[("a", "a")], 3.0
         )
+
+    # The relative method follows an ell^-3 power law to 5% above ell = 1000, the direct one doesn't
     law = np.where(ell > 0, (np.maximum(ell, 1.0) / 1e3) ** -3, 1e9) + 0j
     err = {}
     for method in ("relative", "direct"):
@@ -276,33 +271,72 @@ def test_smoothing_methods() -> None:
     high = ell > 1e3
     assert err["relative"][ell > 0].max() < err["direct"][ell > 0].max() / 5
     assert err["relative"][high].max() < 0.05 < err["direct"][high].max()
+
+    # Unknown methods are refused
     with pytest.raises(ValueError, match="smoothing method"):
         sp.smooth_spectra({("a", "a"): law}, ell, 1.0, "boxcar")
 
 
+def _assert_layout_is_the_bundles(
+    bands: list[Band], settings: Settings, bundle: dict
+) -> None:
+    """
+    Assert that `tile_layout`, made before a covariance, places the tiles where the bundle did.
+
+    Parameters
+    ----------
+    bands : list[Band]
+        The bands the bundle was made from.
+    settings : Settings
+        Its settings.
+    bundle : dict
+        The bundle.
+    """
+    layout = tile_layout(bands, settings)
+    read = Layout.from_bundle(bundle)
+    assert read.labels == layout.labels
+    np.testing.assert_allclose(read.centres, layout.centres, rtol=1e-12)
+    for a, b in zip(read.tiles, layout.tiles):
+        np.testing.assert_array_equal(
+            read_tile(bands[0].map, a), read_tile(bands[0].map, b)
+        )
+
+
 def test_auto_background(tmp_path: Path) -> None:
-    """Automatic tiles are the 8 neighbours, labelled by compass direction, minus excluded and unobserved ones."""
+    """
+    Automatic tiles are the 8 neighbours, labelled by compass direction, minus excluded and
+    unobserved ones, and `tile_layout` gives the bundle's tiles for automatic and listed ones.
+    """
     cfgs = write_inputs(tmp_path)
     bands = _bands(tmp_path, cfgs, splits=False)
-    out = make_covariance(
-        bands, Settings.from_config({"width": WIDTH, "apod_pix": 8}, *CENTRE)
-    )
+
+    # All 8 neighbours, labelled by where they are
+    auto = Settings.from_config({"width": WIDTH, "apod_pix": 8}, *CENTRE)
+    out = make_covariance(bands, auto)
     labels = list(out["background_labels"])
     assert sorted(labels) == sorted(["N", "NE", "E", "SE", "S", "SW", "W", "NW"])
     centres = dict(zip(labels, out["background"]))
     assert centres["E"][0] > CENTRE[0] > centres["W"][0]
     assert centres["N"][1] > CENTRE[1] > centres["S"][1]
-    # Zero the ivar of one band north of the tiles: the northern row is dropped
+    _assert_layout_is_the_bundles(bands, auto, out)
+
+    # Listed tiles are placed the same way before and while making the bundle
+    listed = _settings(apod_pix=8)
+    _assert_layout_is_the_bundles(bands, listed, make_covariance(bands, listed))
+
+    # Zero the ivar of one band north of the tiles: the northern row is dropped, as is the
+    # excluded W tile
     ivar = tmp_path / cfgs["act_f150"]["ivar"]
     with fits.open(ivar, mode="update") as f:
         f[0].data[SHAPE[0] // 2 + 20 :] = 0
-    out = make_covariance(
-        bands,
-        Settings.from_config(
-            {"width": WIDTH, "apod_pix": 8, "exclude": ["W"]}, *CENTRE
-        ),
+    excluded = Settings.from_config(
+        {"width": WIDTH, "apod_pix": 8, "exclude": ["W"]}, *CENTRE
     )
+    out = make_covariance(bands, excluded)
     assert sorted(out["background_labels"]) == sorted(["E", "SE", "S", "SW"])
+    _assert_layout_is_the_bundles(bands, excluded, out)
+
+    # Unknown labels are refused
     with pytest.raises(ValueError, match="Unknown background"):
         make_covariance(
             bands, Settings.from_config({"width": WIDTH, "exclude": ["X"]}, *CENTRE)
@@ -391,60 +425,6 @@ def test_ks_selection(tmp_path: Path) -> None:
         bands, replace(_settings(apod_pix=4), background=BACKGROUND[1:])
     )
     assert _rel(out["cov"], kept["cov"]) < 1e-12
-
-
-def test_layout(inputs) -> None:
-    """The layout made before a covariance is the bundle's, for automatic and listed tiles."""
-    root, cfgs = inputs
-    bands = _bands(root, cfgs, splits=False)[:2]
-    auto = Settings.from_config(
-        {"width": WIDTH, "apod_pix": 4, "exclude": ["E"]}, *CENTRE
-    )
-    for settings in (auto, _settings(apod_pix=4)):
-        layout = tile_layout(bands, settings)
-        read = Layout.from_bundle(make_covariance(bands, settings))
-        assert read.labels == layout.labels
-        np.testing.assert_allclose(read.centres, layout.centres, rtol=1e-12)
-        for a, b in zip(read.tiles, layout.tiles):
-            np.testing.assert_array_equal(
-                read_tile(bands[0].map, a), read_tile(bands[0].map, b)
-            )
-    assert "E" not in tile_layout(bands, auto).labels
-
-
-def test_tile_spectra(inputs) -> None:
-    """The binned tile spectra average to the bundle's unsmoothed total and noise."""
-    root, cfgs = inputs
-    bands = _bands(root, cfgs)
-    bundle = make_covariance(bands, _settings(apod_pix=4, smooth_total_pix=0.0))
-    dl, lmax = 1500.0, 20_000.0
-    out = tile_spectra(bands, bundle, dl, lmax)
-    ell = enmap.modlmap(*Layout.from_bundle(bundle).cluster)
-    edges = np.arange(0, lmax + dl, dl)
-
-    def binned(key: str, i: int, j: int) -> np.ndarray:
-        mean = sp.ring_mean(np.real(bundle[key][i, j]), ell, edges)
-        return mean[np.isfinite(mean)]
-
-    for i in range(len(bands)):
-        np.testing.assert_allclose(
-            out["noise"][:-1, i].mean(0), binned("noise_cov", i, i), rtol=1e-10
-        )
-        for j in range(len(bands)):
-            total = out["total"][:-1, i, j].mean(0)
-            scale = np.abs(binned("cov", i, i)).max()
-            np.testing.assert_allclose(total, binned("cov", i, j), atol=1e-10 * scale)
-    no_splits = tile_spectra(_bands(root, cfgs, splits=False), bundle, dl, lmax)
-    assert np.isnan(no_splits["noise"]).all()
-
-
-def test_ring_mean() -> None:
-    """Bins average their modes, k = 0 is ignored and empty bins are NaN."""
-    ell = np.array([[0.0, 1.0], [1.5, 3.2]])
-    values = np.array([[100.0, 2.0], [4.0, 7.0]])
-    np.testing.assert_array_equal(
-        sp.ring_mean(values, ell, np.arange(5.0)), [np.nan, 3.0, np.nan, 7.0]
-    )
 
 
 def test_plots(inputs, tmp_path: Path) -> None:

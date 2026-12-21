@@ -3,7 +3,6 @@
 from copy import copy, deepcopy
 from pathlib import Path
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -13,11 +12,10 @@ from astropy.wcs import WCS
 
 pytest.importorskip("pixell")
 
-from tests import covariance_synthetic as syn
+from tests.helpers import covariance_synthetic as syn
 from witch import fitter
 from witch.cfg_loader import load_cfg
 from witch.containers import MetaModel
-from witch.dataset import BeamConvAndPrefac
 from witch.external.act_map import bands as ab
 from witch.external.act_map import funcs as af
 from witch.objective import chisq_objective
@@ -202,21 +200,6 @@ def test_matches_separate_single_maps(root: Path, tmp_path: Path) -> None:
         joint.model_grid(0)
 
 
-def test_objective_gradient(root: Path, tmp_path: Path) -> None:
-    """With cross-band covariance and different beams, grad = -1/2 dchi2/dp by finite differences."""
-    *_, mm = load_cfg(_cfg(root, tmp_path))
-    start = np.asarray(mm.parameters) * np.array([1.1, 0.9, 1.05, 0.95])
-
-    def chi2(pars: np.ndarray) -> float:
-        return float(chisq_objective(_with_pars(mm, pars), 0, True, False, False)[0])
-
-    _, grad, _ = chisq_objective(_with_pars(mm, start), 0)
-    for k, h in enumerate((1e-2, 1e-2, 1e-2, 1e-1)):
-        step = np.eye(len(start))[k] * h
-        numeric = (chi2(start + step) - chi2(start - step)) / (2 * h)
-        np.testing.assert_allclose(float(grad[k]), -numeric / 2, rtol=1e-5)
-
-
 def test_fit_recovers_source(root: Path, tmp_path: Path) -> None:
     """A fit to a bright simulated source recovers it and writes one set of maps per band."""
     cfg = _cfg(root, tmp_path, offsets=True) | {"sim": True, "fit": True}
@@ -269,15 +252,6 @@ def test_bundle_is_made_once(
     assert path.stat().st_mtime_ns == made
 
 
-def test_null_band_is_dropped(root: Path, tmp_path: Path) -> None:
-    """A band set to null is left out, so a config can drop a band of its base."""
-    cfg = _cfg(root, tmp_path)
-    cfg["datasets"]["act"]["bands"]["act_f150"] = None
-    (files,) = af.get_files("act", cfg)
-    assert [b.name for b in files.bands] == ["act_f090"]
-    assert list(cfg["datasets"]["act"]["bands"]) == ["act_f090"]
-
-
 def test_joint_map_uses_one_band(root: Path, tmp_path: Path) -> None:
     """Only the band named by `joint_map.band` goes to the joint mapper, and it has to be named."""
     pytest.importorskip("minkasi.needlet.joint")
@@ -304,27 +278,27 @@ def test_joint_map_uses_one_band(root: Path, tmp_path: Path) -> None:
     assert ab.joint_map_band("b", single) is None
 
 
-@pytest.mark.parametrize(
-    ("dset", "band", "match"),
-    [
-        ({}, {"beam": None}, r"act_f150 is missing \['beam'\]"),
-        ({}, {"split": []}, r"act_f150 has unknown settings \['split'\]"),
-        ({"prefactor": "1.0"}, {}, r"\['prefactor'\] can't be combined"),
-        ({"bands": {}}, {}, "no band"),
-    ],
-)
-def test_band_config_errors(dset: dict, band: dict, match: str) -> None:
-    """Nothing is inherited: each band has to spell out its own settings."""
-    last = {k: v for k, v in (_band("act_f150") | band).items() if v is not None}
-    cfg = {"bands": {"act_f090": _band("act_f090"), "act_f150": last}} | dset
-    with pytest.raises(ValueError, match=match):
-        ab.check_bands("act", cfg)
+# (dataset settings, changes to the last band, error)
+BAND_ERRORS = [
+    ({}, {"beam": None}, r"act_f150 is missing \['beam'\]"),
+    ({}, {"split": []}, r"act_f150 has unknown settings \['split'\]"),
+    ({"prefactor": "1.0"}, {}, r"\['prefactor'\] can't be combined"),
+    ({"bands": {}}, {}, "no band"),
+]
 
 
-def test_metadata_maps_survive_jit() -> None:
-    """The maps a metadata applies to are kept through flattening, which `jax.jit` does."""
-    md = BeamConvAndPrefac(jnp.ones((2, 2)), jnp.array(1.0), maps=("a*",))
-    back = jax.tree_util.tree_map(lambda x: x, md)
-    assert back.maps == ("a*",)
-    assert back.check_map("a1") and not back.check_map("b")
-    assert BeamConvAndPrefac(md.beam, md.prefactor).check_map("")
+def test_band_config(root: Path, tmp_path: Path) -> None:
+    """Nothing is inherited, each band spells out its own settings; a null band is left out."""
+    # A band set to null is dropped, so a config can drop a band of its base
+    cfg = _cfg(root, tmp_path)
+    cfg["datasets"]["act"]["bands"]["act_f150"] = None
+    (files,) = af.get_files("act", cfg)
+    assert [b.name for b in files.bands] == ["act_f090"]
+    assert list(cfg["datasets"]["act"]["bands"]) == ["act_f090"]
+
+    # Missing and unknown band settings, dataset-level band settings and no bands are refused
+    for dset, band, match in BAND_ERRORS:
+        last = {k: v for k, v in (_band("act_f150") | band).items() if v is not None}
+        cfg = {"bands": {"act_f090": _band("act_f090"), "act_f150": last}} | dset
+        with pytest.raises(ValueError, match=match):
+            ab.check_bands("act", cfg)

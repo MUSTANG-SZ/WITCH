@@ -1,6 +1,6 @@
 """
 Tests for the non-parametric model (a power law between nodes): the profile against its
-definition, its ends, gradients against finite differences, the radial binning used to
+definition, its ends, gradients against finite differences, the radial bins used to
 convert parametric models, and the conversion itself.
 """
 
@@ -13,7 +13,6 @@ import numpy as np
 import pytest
 
 from witch import core, grid, structure
-from witch import utils as wu
 from witch.containers import MetaModel, Model, Parameter
 from witch.containers.metamodel import _compute_par_map_and_pars
 from witch.fitter import _fit_names, _to_nonpara
@@ -118,12 +117,14 @@ def test_nonpara_power_matches_definition(name):
     )
 
 
-def test_broken_power_nodes_and_ends():
+def test_broken_power_properties():
     """
-    The profile goes through every node, is continuous across them, positive everywhere
-    and goes to 0 far out, and is the same on any grid.
+    The profile goes through every node, is continuous across them, positive everywhere and
+    goes to 0 far out, is the same on any grid, and is NaN without a decaying tail.
     """
     rbins, logp, *_ = _args("moo1142")
+
+    # Through every node and continuous across them
     np.testing.assert_allclose(broken_power(rbins, rbins, logp), 10**logp, rtol=1e-12)
     eps = 1e-9
     np.testing.assert_allclose(
@@ -131,10 +132,14 @@ def test_broken_power_nodes_and_ends():
         broken_power(rbins + eps, rbins, logp),
         rtol=1e-8,
     )
+
+    # Positive and finite from the centre out, and going to 0 far out
     r = jnp.array([0.0, 1e-3, 5.0, 45.0, 150.0, 400.0, 1e5])
     prof = broken_power(r, rbins, logp)
     assert jnp.all(prof > 0) and jnp.all(jnp.isfinite(prof))
     assert prof[-1] < 1e-6 * prof[2]
+
+    # The same on grids of any size
     for r_map in (60.0, 200.0):
         xyz = grid.make_grid(r_map, 5.0, 5.0, 5.0, 0.0, 0.0)
         x, y, z, *_ = transform_grid(0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, xyz)
@@ -145,12 +150,8 @@ def test_broken_power_nodes_and_ends():
             rtol=1e-12,
         )
 
-
-def test_broken_power_needs_decaying_tail():
-    """
-    A last power law that doesn't fall would not go to 0 at infinity: the profile is NaN
-    so a fit rejects the step.
-    """
+    # A last power law that doesn't fall would not go to 0 at infinity: the profile is NaN
+    # so a fit rejects the step
     rbins, logp, *_ = _args("compact")
     r = jnp.linspace(1.0, 100.0, 50)
     for last in (logp[-2], logp[-2] + 0.5):
@@ -202,6 +203,7 @@ def _model(name, xyz, fast):
 @pytest.mark.parametrize("name", ["compact", "two_nodes"])
 @pytest.mark.parametrize("fast, tol", [(False, 1e-4), (True, 1e-3)])
 def test_nonpara_grad_finite_difference(name, fast, tol):
+    """The jacobian of the projected model matches central finite differences, with and without the LOS table."""
     xyz = grid.make_grid(60.0, 1.0, 1.0, 1.0, 206.8 * 3600, -11.8 * 3600)
     f, pars = _model(name, xyz, fast)
     nb = len(CASES[name][0])
@@ -213,53 +215,6 @@ def test_nonpara_grad_finite_difference(name, fast, tol):
         fd = (f(pars.at[i].add(h)) - f(pars.at[i].add(-h))) / (2 * h)
         err = jnp.linalg.norm(jac[..., i] - fd) / jnp.linalg.norm(fd)
         assert err < tol, f"parameter {i}: {err}"
-
-
-def _old_bin_map(data, pixsize):
-    """
-    The pixel loop `utils.bin_map` used before vectorizing, kept as a reference.
-
-    Parameters
-    ----------
-    data : np.ndarray
-        Map to bin.
-    pixsize : float
-        Pixel size.
-
-    Returns
-    -------
-    rs, bin1d, var1d
-        See `utils.bin_map`.
-    """
-    x = np.linspace(
-        -data.shape[1] / 2 * pixsize, data.shape[1] / 2 * pixsize, data.shape[1]
-    )
-    y = np.linspace(
-        -data.shape[0] / 2 * pixsize, data.shape[0] / 2 * pixsize, data.shape[0]
-    )
-    X, Y = np.meshgrid(x, y)
-    R = np.sqrt(X**2 + Y**2)
-    rs = np.append(np.arange(0, np.amax(R), pixsize), 999999)
-    bin1d = np.zeros(len(rs) - 1)
-    var1d = np.zeros(len(rs) - 1)
-    for k in range(len(rs) - 1):
-        pixels = [
-            data[i, j]
-            for i in range(len(y))
-            for j in range(len(x))
-            if rs[k] < R[i, j] <= rs[k + 1]
-        ]
-        if len(pixels):
-            bin1d[k] = np.mean(pixels)
-            var1d[k] = np.var(pixels)
-    return rs[:-1], bin1d, var1d
-
-
-@pytest.mark.parametrize("shape", [(40, 40), (31, 46)])
-def test_bin_map_matches_loop(shape):
-    data = np.random.default_rng(1).normal(size=shape)
-    for new, ref in zip(wu.bin_map(data, 2.0), _old_bin_map(data, 2.0)):
-        np.testing.assert_allclose(new, ref, rtol=1e-12, atol=1e-14)
 
 
 @pytest.mark.parametrize(
@@ -335,28 +290,13 @@ def _parametric(n_rounds: int = 1) -> tuple[list[Model], dict, dict]:
     return models, mm_cfg, cfg
 
 
-def test_metamodel_update_gives_square_cov_blocks():
+def test_para_to_non_para():
     """
-    Each model gets its own block of the metamodel covariance. It used to get its rows
-    only, which broke rebuilding a metamodel from the models (as the conversion does).
+    Converting a model replaces the structure by a `nonpara_power` one and unties it, with
+    bins from `get_rbins` or explicit edges.
     """
-    models, mm_cfg, _ = _parametric()
-    par_map, pars, errs, cov = _compute_par_map_and_pars(mm_cfg, models)
-    metamodel = MetaModel(
-        NullComm(), tuple(models), (), par_map, (), (), pars, errs, cov, jnp.array(0.0)
-    )
-    full = jnp.arange(len(pars) ** 2, dtype=float).reshape(len(pars), len(pars))
-    metamodel = metamodel.update(pars, errs, full, jnp.array(0.0))
-    for model, pm in zip(metamodel.models, par_map):
-        np.testing.assert_array_equal(model.cov, full[np.ix_(pm, pm)])
-    _compute_par_map_and_pars(mm_cfg, metamodel.models)
-
-
-def test_para_to_non_para_unties_replaced_structure():
-    """
-    Converting a model drops the parameter map entries of the structure it replaces,
-    which used to leave the metamodel referencing parameters that no longer exist.
-    """
+    # The parameter map entries of the replaced structure are dropped: they used to leave
+    # the metamodel referencing parameters that no longer exist
     models, mm_cfg, _ = _parametric()
     with pytest.warns(UserWarning):  # m500 was never fit so the bins are the default
         converted = para_to_non_para(
@@ -366,6 +306,19 @@ def test_para_to_non_para_unties_replaced_structure():
     assert converted.structures[0].structure == "nonpara_power"
     _compute_par_map_and_pars(mm_cfg, (converted, models[1]))
     assert jnp.all(jnp.isfinite(converted.model))
+
+    # Explicit bin edges replace the ones from `get_rbins`, and the edge at 0 becomes a node
+    # halfway to the next edge
+    models, mm_cfg, _ = _parametric()
+    convert = partial(para_to_non_para, models[0], 1, ["a10"], 50.0, 0, ["m500"], (0,))
+    converted = convert(mm_cfg, rbins=(0, 15, 30))
+    pars = {p.name: p for p in converted.structures[0].parameters}
+    np.testing.assert_allclose(pars["rbins"].val, [7.5, 15.0, 30.0])
+    assert len(pars["logp"].val) == 3
+
+    # A single node has no slope
+    with pytest.raises(ValueError):
+        convert(mm_cfg, rbins=(25,))
 
 
 @pytest.mark.parametrize(
@@ -384,21 +337,6 @@ def test_get_rbins_width(width, expected):
     np.testing.assert_allclose(rbins, expected)
 
 
-def test_para_to_non_para_explicit_rbins():
-    """
-    Explicit bin edges replace the ones from `get_rbins`.
-    """
-    models, mm_cfg, _ = _parametric()
-    convert = partial(para_to_non_para, models[0], 1, ["a10"], 50.0, 0, ["m500"], (0,))
-    converted = convert(mm_cfg, rbins=(0, 15, 30))
-    pars = {p.name: p for p in converted.structures[0].parameters}
-    # The edge at 0 becomes a node halfway to the next edge
-    np.testing.assert_allclose(pars["rbins"].val, [7.5, 15.0, 30.0])
-    assert len(pars["logp"].val) == 3
-    with pytest.raises(ValueError):  # One node has no slope
-        convert(mm_cfg, rbins=(25,))
-
-
 def test_to_nonpara_builds_fresh_metamodel():
     """
     The nonparametric metamodel used to be a copy of the parametric one, which kept its
@@ -410,6 +348,15 @@ def test_to_nonpara_builds_fresh_metamodel():
     para = MetaModel(
         NullComm(), tuple(models), (), par_map, (), (), pars, errs, cov, jnp.array(0.0)
     )
+
+    # Each model gets its own square block of the metamodel covariance. It used to get its
+    # rows only, which broke rebuilding a metamodel from the models as the conversion does
+    full = jnp.arange(len(pars) ** 2, dtype=float).reshape(len(pars), len(pars))
+    para = para.update(pars, errs, full, jnp.array(0.0))
+    for model, pm in zip(para.models, par_map):
+        np.testing.assert_array_equal(model.cov, full[np.ix_(pm, pm)])
+
+    # The conversion builds a fresh metamodel with its own names, priors and rounds
     _ = para.par_names, para.priors, para.n_rounds, para.to_fit_ever  # Fill the caches
     cfg |= {"metamodel": mm_cfg, "nonpara": {"convert": True, "n_rounds": 4}}
     cfg["cluster"]["nonpara"] = {

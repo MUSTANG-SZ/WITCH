@@ -9,7 +9,7 @@ import dill
 import numpy as np
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIG = REPO_ROOT / "unit_tests" / "act" / "act_sim.yaml"
 DATA_ROOT = Path(os.environ.get("WITCH_DATROOT", Path.home())) / "MOOJ1142"
 INJECTED = {"m500": 5e14, "alpha": 1.051, "amp_act": 50.0}
