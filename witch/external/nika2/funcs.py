@@ -15,7 +15,7 @@ from jitkasi.tod import TODVec
 from mpi4py import MPI
 
 import witch.utils as wu
-from witch.dataset import BeamConvAndPrefac, MetaData
+from witch.dataset import MetaData, beam_and_prefac_metadata
 
 from ..minkasi import mapmaking as mm
 from ..minkasi.funcs import get_info as _minkasi_get_info
@@ -75,10 +75,11 @@ def make_metadata(dset_name: str, cfg: dict, info: dict) -> tuple[MetaData, ...]
     fwhms, amps, extent = _beam_pars(dset_name, cfg)
     beam = wu.beam_multi_gauss(dr, fwhms, amps, extent, max_npix=2 * int(r_map / dr))
 
-    return (
-        BeamConvAndPrefac(
-            beam, info["prefactor"], exclude=tuple(info["point_sources"])
-        ),
+    return beam_and_prefac_metadata(
+        beam,
+        info["prefactor"],
+        tuple(info["point_sources"]),
+        bool(cfg["datasets"][dset_name].get("point_source_beam", False)),
     )
 
 

@@ -16,7 +16,7 @@ from scipy.ndimage import map_coordinates
 import witch.utils as wu
 from witch import grid
 from witch.containers import MetaModel
-from witch.dataset import BeamConvAndPrefac, DataSet, MetaData
+from witch.dataset import DataSet, MetaData, beam_and_prefac_metadata
 from witch.fitter import print_once
 
 from ...objective import chisq_objective
@@ -116,10 +116,11 @@ def make_metadata(dset_name: str, cfg: dict, info: dict) -> tuple[MetaData, ...]
         max_npix=2 * int(r_map / dr),
     )
 
-    return (
-        BeamConvAndPrefac(
-            beam, info["prefactor"], exclude=tuple(info["point_sources"])
-        ),
+    return beam_and_prefac_metadata(
+        beam,
+        info["prefactor"],
+        tuple(info["point_sources"]),
+        bool(cfg["datasets"][dset_name].get("point_source_beam", False)),
     )
 
 

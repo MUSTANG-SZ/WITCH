@@ -212,6 +212,133 @@ class BeamConvAndPrefac(MetaData):
         return cls(*children, include=include, exclude=exclude)
 
 
+@register_pytree_node_class
+@dataclass
+class BeamConv(MetaData):
+    """
+    Apply beam convolution (and nothing else) to a model.
+    Split out of `BeamConvAndPrefac` so that models can be convolved by the beam without getting the prefactor,
+    e.g. point sources whose amplitudes are already in data units.
+    Only attributes unique to this subclass are listed here.
+    See `MetaData` for the rest.
+
+    Attributes
+    ----------
+    beam : jax.Array
+        The beam to convolve both the model and gradient with.
+    """
+
+    beam: Array
+
+    def apply(self, model: Array) -> Array:
+        """
+        Convolve the model by the beam.
+        See `MetaData.apply` for details on parameters and returns.
+        """
+        return beam_conv(model, self.beam)
+
+    def apply_grad(self, model_grad: Array) -> Array:
+        """
+        Convolve the gradient by the beam, which commutes with the derivative.
+        See `MetaData.apply_grad` for details on parameters and returns.
+        """
+        return beam_conv_vec(model_grad, self.beam)
+
+    # Functions for making this a pytree
+    # Don't call this on your own
+    def tree_flatten(self) -> tuple[tuple, tuple]:
+        children = (self.beam,)
+        aux_data = (self.include, self.exclude)
+
+        return (children, aux_data)
+
+    @classmethod
+    def tree_unflatten(cls, aux_data, children) -> Self:
+        include, exclude = aux_data
+
+        return cls(*children, include=include, exclude=exclude)
+
+
+@register_pytree_node_class
+@dataclass
+class Prefac(MetaData):
+    """
+    Multiply a model by a prefactor (for unit conversion) and nothing else.
+    Only attributes unique to this subclass are listed here.
+    See `MetaData` for the rest.
+
+    Attributes
+    ----------
+    prefactor : jax.Array
+        Scalar array containing a value to multiply the model and gradients by.
+    """
+
+    prefactor: Array
+
+    def apply(self, model: Array) -> Array:
+        """
+        Multiply the model by the prefactor.
+        See `MetaData.apply` for details on parameters and returns.
+        """
+        return self.prefactor * model
+
+    def apply_grad(self, model_grad: Array) -> Array:
+        """
+        Multiply the gradient by the prefactor.
+        See `MetaData.apply_grad` for details on parameters and returns.
+        """
+        return self.prefactor * model_grad
+
+    # Functions for making this a pytree
+    # Don't call this on your own
+    def tree_flatten(self) -> tuple[tuple, tuple]:
+        children = (self.prefactor,)
+        aux_data = (self.include, self.exclude)
+
+        return (children, aux_data)
+
+    @classmethod
+    def tree_unflatten(cls, aux_data, children) -> Self:
+        include, exclude = aux_data
+
+        return cls(*children, include=include, exclude=exclude)
+
+
+def beam_and_prefac_metadata(
+    beam: Array,
+    prefactor: Array,
+    point_sources: tuple[str, ...],
+    point_source_beam: bool = False,
+) -> tuple[MetaData, ...]:
+    """
+    The beam and prefactor metadata of a dataset whose point source models are in data units.
+    Point source models never get the prefactor. By default they skip the beam too and are bare gaussians,
+    so their width stands in for the beam (only its main lobe if the beam has more than one component).
+    With `point_source_beam` they are convolved by the full beam, so their width only has to absorb
+    what the beam does not (pointing jitter, source extent).
+
+    Parameters
+    ----------
+    beam : Array
+        The dataset's beam on the model grid.
+    prefactor : Array
+        Scalar array to multiply non point source models by.
+    point_sources : tuple[str, ...]
+        Names of the point source models.
+    point_source_beam : bool, default: False
+        If True convolve point source models by the beam.
+
+    Returns
+    -------
+    metadata : tuple[MetaData, ...]
+        `(BeamConvAndPrefac,)` excluding the point sources by default,
+        `(BeamConv, Prefac)` with only `Prefac` excluding them with `point_source_beam`.
+    """
+    if not point_source_beam:
+        return (BeamConvAndPrefac(beam, prefactor, exclude=point_sources),)
+    return (BeamConv(beam), Prefac(prefactor, exclude=point_sources))
+
+
 @runtime_checkable
 class GetFiles(Protocol):
     """
