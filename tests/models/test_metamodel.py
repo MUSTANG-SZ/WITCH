@@ -1,4 +1,10 @@
-"""MetaModel bookkeeping and the interpolation that projects grid models onto map pixels."""
+"""
+The model containers: MetaModel bookkeeping, saving and loading a Model and checking a
+checkpointed one matches the config, and the interpolation that projects grid models onto map pixels.
+"""
+
+from copy import deepcopy
+from pathlib import Path
 
 import jax
 import jax.numpy as jnp
@@ -6,7 +12,7 @@ import numpy as np
 import pytest
 
 from witch import utils as wu
-from witch.containers import MetaModel
+from witch.containers import MetaModel, Model
 from witch.utils import NullComm
 
 
@@ -88,3 +94,132 @@ def test_bilinear_interp(warp):
     y = rng.uniform(yp[0], yp[-1], 500)
     grad = jax.grad(lambda f: interp(x, y, f).sum())(jnp.array(fp))
     np.testing.assert_allclose(jnp.sum(grad * fp), interp(x, y, fp).sum(), rtol=1e-12)
+
+
+# An elliptical cluster with a point source, fit over two rounds
+MODEL_CFG = {
+    "n_rounds": 2,
+    "coords": {
+        "r_map": 30.0,
+        "dr": 2.0,
+        "x0": 0.0,
+        "y0": 0.0,
+    },
+    "model": {
+        "structures": {
+            "cluster": {
+                "structure": "isobeta",
+                "parameters": {
+                    "dx": {"value": 1.0, "to_fit": [True, False]},
+                    "dy": {"value": -1.0, "to_fit": [True, False]},
+                    "dz": {"value": 0.0},
+                    "r_1": {"value": 12.0, "to_fit": True, "priors": [1.0, 50.0]},
+                    "r_2": {"value": 9.0, "to_fit": True, "priors": [1.0, 50.0]},
+                    "r_3": {"value": 10.0},
+                    "theta": {"value": 0.3},
+                    "beta": {"value": 0.7, "to_fit": [False, True]},
+                    "amp": {"value": 2.0, "to_fit": True},
+                },
+            },
+            "ps": {
+                "structure": "gaussian",
+                "parameters": {
+                    "dx": {"value": 5.0},
+                    "dy": {"value": 4.0},
+                    "sigma": {"value": 4.0},
+                    "amp": {"value": 0.5, "to_fit": True},
+                },
+            },
+        }
+    },
+}
+
+
+def test_model_save_load(tmp_path: Path):
+    """A saved model loads with its parameters, errors, priors, rounds, fit results and model map."""
+    model = Model.from_cfg(MODEL_CFG)
+    n = len(model.pars)
+    rng = np.random.default_rng(0)
+    model = model.update(
+        model.pars * 1.1,
+        jnp.asarray(rng.uniform(0.1, 1.0, n)),
+        jnp.eye(n) * 0.5,
+        jnp.asarray(123.0),
+    )
+    model.cur_round = 1
+    path = str(tmp_path / "model.dill")
+    model.save(path)
+    loaded = Model.load(path)
+
+    # The parameter bookkeeping and the fit results
+    assert loaded.name == model.name
+    assert loaded.par_names == model.par_names
+    np.testing.assert_array_equal(loaded.pars, model.pars)
+    np.testing.assert_array_equal(loaded.errs, model.errs)
+    for a, b in zip(loaded.priors, model.priors, strict=True):
+        np.testing.assert_array_equal(a, b)
+    np.testing.assert_array_equal(loaded.cov, model.cov)
+    assert float(loaded.chisq) == 123.0
+
+    # The rounds: the current one and what is free in each
+    assert loaded.cur_round == 1
+    for r in range(2):
+        loaded.cur_round = model.cur_round = r
+        assert loaded.to_fit == model.to_fit
+
+    # The model it evaluates
+    np.testing.assert_array_equal(loaded.model, model.model)
+
+
+def test_check_compatibility(tmp_path: Path, capsys: pytest.CaptureFixture):
+    """
+    A checkpointed model is compatible only with the same structures, parameters in the same
+    order and grid; each mismatch is refused with its reason.
+    """
+    model = Model.from_cfg(MODEL_CFG)
+
+    # The same config, and a saved and reloaded fit of it, are compatible
+    assert model.check_compatibility(Model.from_cfg(MODEL_CFG))
+    fitted = Model.from_cfg(MODEL_CFG)
+    fitted = fitted.update(fitted.pars * 1.1, fitted.errs, fitted.cov, fitted.chisq)
+    fitted.save(str(tmp_path / "model.dill"))
+    assert model.check_compatibility(Model.load(str(tmp_path / "model.dill")))
+
+    # A structure left out is not
+    cfg = deepcopy(MODEL_CFG)
+    del cfg["model"]["structures"]["ps"]
+    capsys.readouterr()
+    assert not model.check_compatibility(Model.from_cfg(cfg))
+    assert "structure mismatch" in capsys.readouterr().out
+
+    # A structure with another number of parameters, from a checkpoint made by another version
+    # of it, is not (the config can't give a structure the wrong number of parameters)
+    other_version = Model.from_cfg(MODEL_CFG)
+    other_version.structures[1].parameters = other_version.structures[1].parameters[:3]
+    assert not model.check_compatibility(other_version)
+    assert "Parameter count mismatch" in capsys.readouterr().out
+
+    # The same parameters in another order are not: the values would go to the wrong ones
+    cfg = deepcopy(MODEL_CFG)
+    pars = cfg["model"]["structures"]["ps"]["parameters"]
+    cfg["model"]["structures"]["ps"]["parameters"] = {
+        "dy": pars["dy"],
+        "dx": pars["dx"],
+        "sigma": pars["sigma"],
+        "amp": pars["amp"],
+    }
+    assert not model.check_compatibility(Model.from_cfg(cfg))
+    assert "Parameter ordering mismatch" in capsys.readouterr().out
+
+    # A grid of another size is not
+    cfg = deepcopy(MODEL_CFG)
+    cfg["coords"]["r_map"] = 40.0
+    assert not model.check_compatibility(Model.from_cfg(cfg))
+    assert "shape mismatch" in capsys.readouterr().out
+
+    # Another line of sight step is not, even with as many points along the line of sight
+    # (2 int(30 / 1.95) = 30, as with the default dz = dr = 2)
+    cfg = deepcopy(MODEL_CFG)
+    cfg["coords"]["dz"] = 1.95
+    assert not model.check_compatibility(Model.from_cfg(cfg))
+    assert "dz value mismatch" in capsys.readouterr().out

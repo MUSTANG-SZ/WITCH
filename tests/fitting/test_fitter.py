@@ -223,6 +223,94 @@ def test_checkpoint_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert (start_round, stage, read_cfg) == (3, "mcmc", cfg)
 
 
+def test_resume_from_checkpoint(
+    tod_metamodel, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    `load_progress` resumes the LM rounds after the checkpointed round, with its parameters and
+    this run's data: -1 takes the latest round of the same kind of fit, N takes round N, a missing
+    round starts over, and a checkpoint of another model is refused.
+    """
+    n_rounds = 12
+    fitted = []  # (round, parameters at its start) of every round fit
+
+    def fit_round(cfg, metamodel, r, nonpara=False, noise_signal=None):
+        """Record the round, leave the parameters alone and report it unconverged."""
+        fitted.append((r, np.array(metamodel.parameters)))
+        return metamodel, 2, 1.0
+
+    # Only the round bookkeeping runs: no fitting, objective, AIC refit or saved results
+    monkeypatch.setattr(fitter, "_run_fit", fit_round)
+    monkeypatch.setattr(
+        fitter, "joint_objective", lambda mm, **kwargs: (jnp.asarray(0.0), None, None)
+    )
+    monkeypatch.setattr(fitter, "aic_refit", lambda cfg, mm, *args: mm)
+    monkeypatch.setattr(fitter, "_save_model", lambda *args: None)
+
+    def checkpoint(outdir: Path, name: str, round_num: int, scale: float, **kwargs):
+        """Save a fit of the TOD metamodel with its parameters times `scale` as `name`."""
+        mm = tod_metamodel(n_rounds=n_rounds, **kwargs)
+        mm = mm.update(mm.parameters * scale, mm.errs, mm.cov, mm.chisq)
+        (outdir / "checkpoints").mkdir(parents=True, exist_ok=True)
+        path = str(outdir / "checkpoints" / name)
+        fitter._save_checkpoint(path, mm, {}, stage="fit_round", round_num=round_num)
+        return np.array(mm.parameters)
+
+    def resume(outdir: Path, load_progress: int, nonpara: bool = False):
+        """Run fit_loop on a fresh metamodel with `load_progress`."""
+        fitted.clear()
+        # The checkpoints are from an earlier run, not written by this one
+        fitter._written.clear()
+        fresh = tod_metamodel(n_rounds=n_rounds)
+        cfg = {
+            "outdir": str(outdir),
+            "sim": False,
+            "load_progress": load_progress,
+            "fitting": {},
+        }
+        return fresh, fitter.fit_loop(fresh, cfg, MPI.COMM_WORLD, nonpara=nonpara)
+
+    # -1 takes round 10 over round 2 (by number, not as text), and over round 11 of the
+    # non-parametric fit, then fits the one round left
+    outdir = tmp_path / "latest"
+    checkpoint(outdir, "round_2.pkl", 2, 2.0)
+    round_10 = checkpoint(outdir, "round_10.pkl", 10, 3.0)
+    nonpara_11 = checkpoint(outdir, "round_11_nonpara.pkl", 11, 4.0)
+    resume(outdir, -1)
+    assert [r for r, _ in fitted] == [11]
+    np.testing.assert_array_equal(fitted[0][1], round_10)
+
+    # The non-parametric fit only resumes from its own checkpoints
+    _, resumed = resume(outdir, -1, nonpara=True)
+    assert fitted == []
+    np.testing.assert_array_equal(resumed.parameters, nonpara_11)
+
+    # N resumes after round N with its parameters, keeping this run's datasets
+    outdir = tmp_path / "round"
+    round_2 = checkpoint(outdir, "round_2.pkl", 2, 2.0)
+    fresh, resumed = resume(outdir, 2)
+    assert [r for r, _ in fitted] == list(range(3, n_rounds))
+    np.testing.assert_array_equal(fitted[0][1], round_2)
+    assert resumed.datasets is fresh.datasets
+
+    # A missing round starts from round 0 with the starting parameters, and archives the
+    # old checkpoints
+    outdir = tmp_path / "missing"
+    checkpoint(outdir, "round_2.pkl", 2, 2.0)
+    fresh, _ = resume(outdir, 5)
+    assert [r for r, _ in fitted] == list(range(n_rounds))
+    np.testing.assert_array_equal(
+        fitted[0][1], np.array(tod_metamodel(n_rounds=n_rounds).parameters)
+    )
+    assert list((outdir / "old_runs").rglob("round_2.pkl"))
+
+    # A checkpoint of a model on another grid is refused
+    outdir = tmp_path / "incompatible"
+    checkpoint(outdir, "round_2.pkl", 2, 2.0, r_map=40.0)
+    with pytest.raises(ValueError, match="incompatible"):
+        resume(outdir, 2)
+
+
 def test_white_noise_sim_has_the_noise_of_the_data():
     """With `wnoise` the simulated TODs have the white noise level of each detector's data."""
     rng = np.random.default_rng(0)

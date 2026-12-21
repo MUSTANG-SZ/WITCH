@@ -22,14 +22,16 @@ def correlated_noise(rng, ndet, nsamp):
     return gains * common + drift + 0.05 * rng.standard_normal((ndet, nsamp))
 
 
-def _tod_metamodel(ntod=2, comm=None):
+def _tod_metamodel(ntod=2, comm=None, n_rounds=1, r_map=60.0):
     """
     Small gaussian model and TODs with correlated noise, of odd and even lengths,
     with `jitkasi.noise.NoiseSmoothedSVD` noise and `chisq_objective`.
+    The same parameters are free in each of the `n_rounds` rounds.
     """
     rng = np.random.default_rng(3)
     cfg = {
-        "coords": {"r_map": 60.0, "dr": 2.0, "dz": 2.0, "x0": 0.0, "y0": 0.0},
+        "n_rounds": n_rounds,
+        "coords": {"r_map": r_map, "dr": 2.0, "dz": 2.0, "x0": 0.0, "y0": 0.0},
         "model": {
             "structures": {
                 "ps": {
@@ -73,6 +75,6 @@ def _tod_metamodel(ntod=2, comm=None):
 def tod_metamodel():
     """
     Factory for a small real `MetaModel` on synthetic TODs with correlated noise,
-    call as `tod_metamodel(ntod=2, comm=None)`.
+    call as `tod_metamodel(ntod=2, comm=None, n_rounds=1, r_map=60.0)`.
     """
     return _tod_metamodel
